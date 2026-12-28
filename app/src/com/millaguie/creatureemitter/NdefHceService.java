@@ -2,6 +2,7 @@ package com.millaguie.creatureemitter;
 
 import android.nfc.cardemulation.HostApduService;
 import android.os.Bundle;
+import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
 
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
  * creature payload.
  */
 public class NdefHceService extends HostApduService {
+    private static final String TAG = "CreatureEmitterHce";
     private static final byte[] AID_V2 = hex("D2760000850101");
     private static final byte[] AID_V1 = hex("D2760000850100");
     private static final byte[] TYPE = "mysteryhack.com:cc1".getBytes(StandardCharsets.US_ASCII);
@@ -33,12 +35,17 @@ public class NdefHceService extends HostApduService {
 
     @Override
     public byte[] processCommandApdu(byte[] apdu, Bundle extras) {
-        if (apdu == null || apdu.length < 4) return sw(0x6F00);
+        if (apdu == null || apdu.length < 4) {
+            Log.w(TAG, "APDU nulo/corto");
+            return sw(0x6F00);
+        }
+        Log.d(TAG, "APDU " + toHex(apdu));
         int cla = apdu[0] & 0xFF;
         int ins = apdu[1] & 0xFF;
         if (cla == 0x00 && ins == 0xA4) return handleSelect(apdu);
         if (cla == 0x00 && ins == 0xB0) return handleReadBinary(apdu);
         if (cla == 0x00 && ins == 0xD6) return sw(0x6982); // read-only
+        Log.w(TAG, "INS no soportada: " + ins);
         return sw(0x6D00);
     }
 
@@ -101,6 +108,8 @@ public class NdefHceService extends HostApduService {
 
     private static byte[] buildNdefFile(byte[] payload) {
         if (payload == null || payload.length < PAYLOAD_LEN) {
+            Log.w(TAG, "buildNdefFile: payload vacío o inválido ("
+                + (payload == null ? "null" : payload.length) + ")");
             return new byte[] { 0x00, 0x00 }; // empty NDEF message (NLEN = 0)
         }
         int msgLen = 6 + TYPE.length + PAYLOAD_LEN; // long NDEF record
@@ -141,8 +150,15 @@ public class NdefHceService extends HostApduService {
         return out;
     }
 
+    private static String toHex(byte[] data) {
+        StringBuilder sb = new StringBuilder(data.length * 2);
+        for (byte b : data) sb.append(String.format("%02X", b & 0xFF));
+        return sb.toString();
+    }
+
     @Override
     public void onDeactivated(int reason) {
+        Log.d(TAG, "onDeactivated reason=" + reason);
         selectedFile = 0;
         ndefFile = null;
         CardEmulator.notifyDeactivated(reason);

@@ -44,9 +44,19 @@ adb install -r build/creature-emitter.apk
 ### Exponer una criatura por NFC
 
 1. Activa NFC en el móvil emisor y mantén la pantalla encendida.
-2. Selecciona una criatura de la lista (o usa **Anterior** / **Siguiente**).
+2. Haz **tap en una criatura de la lista**: se selecciona y pasa inmediatamente a emitirse por NFC (verás el aviso “Emitiendo por NFC” y el estado verde en el panel superior). También puedes usar **Anterior** / **Siguiente**.
 3. Acerca el otro móvil (con Creature Journal abierto en modo escaneo) a la parte trasera del emisor.
 4. La tarjeta expuesta es el payload de 858 bytes guardado en el backup.
+
+### Almacén local
+
+La app tiene un almacén local persistente en su almacenamiento privado (`local_store.json`), independiente de que los archivos de backup sigan existiendo o estén disponibles:
+
+- **Importar al almacén**: guarda la criatura seleccionada (una a una).
+- **Importar todas**: importa en batch todas las criaturas cargadas actualmente.
+- **Ver solo almacén local (N)**: filtra la lista para mostrar exclusivamente las criaturas guardadas en el almacén local.
+- Las criaturas importadas aparecen marcadas con `· LOCAL` en la lista y `EN ALMACÉN LOCAL` en el panel de la criatura.
+- El almacén local también se incluye al generar un **backup remix**.
 
 **Importante:** el backup de Creature Journal guarda la tarjeta con la **firma a cero** (solo conserva `secret` y resto de datos). Por tanto, la app lectora mostrará la tarjeta como *unverified* / “Signature Verification Failed” salvo que tenga activada la opción **Scan unverified cards** o se confirmen los 10 toques. El `secret` sí viaja en el payload y sirve para sincronizar si el lector lo importa/escanea con esa advertencia permitida.
 

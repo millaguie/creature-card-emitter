@@ -13,21 +13,25 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** List adapter showing sprite, name, ID, type and event. */
 public final class CreatureAdapter extends BaseAdapter {
     private final Context context;
     private List<CreatureEntry> items = new ArrayList<>();
     private String selectedId;
+    private Set<String> localIds = new HashSet<>();
 
     public CreatureAdapter(Context context) {
         this.context = context;
     }
 
-    public void setItems(List<CreatureEntry> newItems, String selectedId) {
+    public void setItems(List<CreatureEntry> newItems, String selectedId, Set<String> localIds) {
         this.items = newItems != null ? newItems : new ArrayList<CreatureEntry>();
         this.selectedId = selectedId;
+        this.localIds = localIds != null ? localIds : new HashSet<String>();
         notifyDataSetChanged();
     }
 
@@ -96,7 +100,8 @@ public final class CreatureAdapter extends BaseAdapter {
         h.title.setText(c.displayName());
         h.subtitle.setText("ID " + c.id + " · " + c.typeName + " · Evento " + c.eventIdHex
             + (c.verified ? "" : " · sin verificar")
-            + (c.getSecret().isEmpty() ? "" : " · secret ✓"));
+            + (c.getSecret().isEmpty() ? "" : " · secret ✓")
+            + (localIds.contains(c.id) ? " · LOCAL" : ""));
         h.sprite.setImageBitmap(c.getSpriteBitmap());
         h.row.setBackgroundColor(c.id.equals(selectedId)
             ? Color.parseColor("#DCEBFF") : Color.TRANSPARENT);

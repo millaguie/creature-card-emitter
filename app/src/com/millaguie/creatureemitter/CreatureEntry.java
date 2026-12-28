@@ -108,6 +108,14 @@ public final class CreatureEntry {
         return secretOfCard(card);
     }
 
+    /** True when bytes 809..856 are all zero (journal backups strip the signature). */
+    public boolean hasEmptySignature() {
+        for (int i = 809; i < 857 && i < card.length; i++) {
+            if (card[i] != 0) return false;
+        }
+        return true;
+    }
+
     public synchronized Bitmap getSpriteBitmap() {
         if (sprite != null) return sprite;
         int[] palette = Palettes.get(typeId);

@@ -3,12 +3,14 @@ package com.millaguie.creatureemitter;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.nfc.NfcAdapter;
+import android.nfc.cardemulation.CardEmulation;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -53,6 +55,7 @@ public class MainActivity extends Activity {
     private CreatureAdapter adapter;
     private EditText searchEdit;
     private TextView statusText;
+    private TextView signatureWarning;
     private TextView selectedName;
     private TextView selectedMeta;
     private TextView positionText;
@@ -61,8 +64,12 @@ public class MainActivity extends Activity {
     private ImageView spriteView;
     private Button prevBtn;
     private Button nextBtn;
+    private Button importCurrentBtn;
+    private Button importAllBtn;
     private CheckBox queueCheck;
+    private CheckBox localOnlyCheck;
     private boolean updatingUi = false;
+    private boolean showLocalOnly = false;
 
     private final Runnable stateListener = new Runnable() {
         @Override public void run() {
@@ -160,6 +167,17 @@ public class MainActivity extends Activity {
         statusText.setPadding(0, dp(4), 0, dp(6));
         root.addView(statusText);
 
+        signatureWarning = new TextView(this);
+        signatureWarning.setTextSize(12);
+        signatureWarning.setTextColor(Color.parseColor("#7A4B00"));
+        signatureWarning.setBackgroundColor(Color.parseColor("#FFF3CD"));
+        signatureWarning.setPadding(dp(8), dp(6), dp(8), dp(6));
+        signatureWarning.setText("⚠ Aviso: tarjetas sin firma. La app del móvil no las importará "
+            + "como verificadas (salvo activar «Scan unverified cards» o los 10 toques); "
+            + "el badge sí las acepta.");
+        signatureWarning.setVisibility(View.GONE);
+        root.addView(signatureWarning);
+
         // Selected creature panel
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.HORIZONTAL);
@@ -233,6 +251,29 @@ public class MainActivity extends Activity {
         navRow.addView(nextBtn, nextLp);
         root.addView(navRow);
 
+        LinearLayout importRow = new LinearLayout(this);
+        importRow.setOrientation(LinearLayout.HORIZONTAL);
+        importRow.setPadding(0, dp(2), 0, dp(2));
+        importCurrentBtn = new Button(this);
+        importCurrentBtn.setText("Importar al almacén");
+        importCurrentBtn.setAllCaps(false);
+        importCurrentBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { importSelectedToLocal(); }
+        });
+        importRow.addView(importCurrentBtn, new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        importAllBtn = new Button(this);
+        importAllBtn.setText("Importar todas");
+        importAllBtn.setAllCaps(false);
+        importAllBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { importAllToLocal(); }
+        });
+        LinearLayout.LayoutParams importAllLp = new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        importAllLp.setMargins(dp(8), 0, 0, 0);
+        importRow.addView(importAllBtn, importAllLp);
+        root.addView(importRow);
+
         queueCheck = new CheckBox(this);
         queueCheck.setText("Modo todas: avanzar automáticamente tras cada lectura");
         queueCheck.setTextSize(13);
@@ -248,6 +289,19 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(queueCheck);
+
+        localOnlyCheck = new CheckBox(this);
+        localOnlyCheck.setTextSize(13);
+        localOnlyCheck.setTextColor(Color.parseColor("#222222"));
+        localOnlyCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
+                if (!updatingUi) {
+                    showLocalOnly = isChecked;
+                    refreshList();
+                }
+            }
+        });
+        root.addView(localOnlyCheck);
 
         searchEdit = new EditText(this);
         searchEdit.setHint("Buscar por nombre, ID o tipo");
@@ -273,7 +327,12 @@ public class MainActivity extends Activity {
             @Override public void onItemClick(android.widget.AdapterView<?> parent, View view,
                                               int position, long id) {
                 Object o = parent.getItemAtPosition(position);
-                if (o instanceof CreatureEntry) state.selectCreature(((CreatureEntry) o).id);
+                if (o instanceof CreatureEntry) {
+                    CreatureEntry c = (CreatureEntry) o;
+                    state.selectCreature(c.id);
+                    Toast.makeText(MainActivity.this,
+                        "Emitiendo por NFC: " + c.displayName(), Toast.LENGTH_SHORT).show();
+                }
             }
         });
         FrameLayout.LayoutParams listLp = new FrameLayout.LayoutParams(
@@ -298,17 +357,21 @@ public class MainActivity extends Activity {
         updatingUi = true;
         boolean nfcEnabled = nfcAdapter != null && nfcAdapter.isEnabled();
 
-        if (state.backups.isEmpty()) {
+        if (state.backups.isEmpty() && state.localCount() == 0) {
             statusText.setText("No hay backups cargados. Abre uno o varios .journal exportados.");
         } else {
             String s = "Backups: " + state.backups.size()
                 + " · Criaturas: " + state.creatures.size()
-                + " · Identidades: " + state.identities.size();
+                + " · Identidades: " + state.identities.size()
+                + " · Almacén local: " + state.localCount();
             if (!state.loadErrors.isEmpty()) s += "\nError: " + state.loadErrors.get(0);
             statusText.setText(s);
         }
 
+        signatureWarning.setVisibility(state.hasUnsignedCards() ? View.VISIBLE : View.GONE);
         queueCheck.setChecked(state.queueMode);
+        localOnlyCheck.setChecked(showLocalOnly);
+        localOnlyCheck.setText("Ver solo almacén local (" + state.localCount() + ")");
 
         CreatureEntry selected = state.getSelectedCreature();
         List<CreatureEntry> sorted = state.getSortedCreatures();
@@ -328,7 +391,8 @@ public class MainActivity extends Activity {
             selectedMeta.setText("ID " + selected.id + " · " + selected.typeName
                 + " · Evento " + selected.eventIdHex
                 + " · " + (selected.verified ? "VERIFIED" : "UNVERIFIED")
-                + (selected.getSecret().isEmpty() ? " · sin secret" : " · secret ✓"));
+                + (selected.getSecret().isEmpty() ? " · sin secret" : " · secret ✓")
+                + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
             positionText.setText((idx + 1) + " / " + total
                 + (state.queueMode ? " · modo todas" : ""));
             if (nfcAdapter == null) {
@@ -338,7 +402,7 @@ public class MainActivity extends Activity {
                 nfcStatus.setText("NFC desactivado. Toca aquí para activarlo.");
                 nfcStatus.setTextColor(Color.parseColor("#B00020"));
             } else {
-                nfcStatus.setText("NFC listo: exponiendo «" + selected.displayName()
+                nfcStatus.setText("NFC listo: emitiendo «" + selected.displayName()
                     + "». Acerca el otro móvil a la parte trasera.");
                 nfcStatus.setTextColor(Color.parseColor("#1B5E20"));
             }
@@ -352,6 +416,8 @@ public class MainActivity extends Activity {
 
         prevBtn.setEnabled(selected != null && idx > 0);
         nextBtn.setEnabled(selected != null && idx >= 0 && idx < total - 1);
+        importCurrentBtn.setEnabled(selected != null);
+        importAllBtn.setEnabled(!state.creatures.isEmpty());
 
         refreshList();
         updatingUi = false;
@@ -362,6 +428,7 @@ public class MainActivity extends Activity {
         String q = searchEdit.getText().toString().trim().toLowerCase(Locale.ROOT);
         List<CreatureEntry> filtered = new ArrayList<>();
         for (CreatureEntry c : all) {
+            if (showLocalOnly && !state.isLocal(c.id)) continue;
             if (q.isEmpty()
                 || c.displayName().toLowerCase(Locale.ROOT).contains(q)
                 || c.id.toLowerCase(Locale.ROOT).contains(q)
@@ -370,10 +437,43 @@ public class MainActivity extends Activity {
                 filtered.add(c);
             }
         }
-        adapter.setItems(filtered, state.currentCreatureId);
-        emptyText.setText(state.backups.isEmpty()
-            ? "Abre uno o varios backups .journal para empezar."
-            : "No hay criaturas que coincidan con la búsqueda.");
+        adapter.setItems(filtered, state.currentCreatureId, state.getLocalIds());
+        if (state.backups.isEmpty() && state.localCount() == 0) {
+            emptyText.setText("Abre uno o varios backups .journal para empezar.");
+        } else if (showLocalOnly && state.localCount() == 0) {
+            emptyText.setText("El almacén local está vacío. Pulsa «Importar al almacén» o «Importar todas».");
+        } else {
+            emptyText.setText("No hay criaturas que coincidan con la búsqueda.");
+        }
+    }
+
+    private void importSelectedToLocal() {
+        CreatureEntry selected = state.getSelectedCreature();
+        if (selected == null) {
+            Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<String> ids = new ArrayList<>();
+        ids.add(selected.id);
+        int added = state.importIdsToLocal(this, ids);
+        Toast.makeText(this, added > 0
+                ? "«" + selected.displayName() + "» importada al almacén local"
+                : "«" + selected.displayName() + "» ya estaba en el almacén local",
+            Toast.LENGTH_SHORT).show();
+        refreshUi();
+    }
+
+    private void importAllToLocal() {
+        if (state.creatures.isEmpty()) {
+            Toast.makeText(this, "No hay criaturas para importar", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int added = state.importAllToLocal(this);
+        Toast.makeText(this, added > 0
+                ? "Importadas " + added + " criaturas al almacén local"
+                : "Todas las criaturas ya estaban en el almacén local",
+            Toast.LENGTH_SHORT).show();
+        refreshUi();
     }
 
     private static final class BackupFile {
@@ -610,6 +710,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
+        if (nfcAdapter != null) {
+            try {
+                CardEmulation.getInstance(nfcAdapter).setPreferredService(this,
+                    new ComponentName(this, NdefHceService.class));
+            } catch (Exception ignored) {
+            }
+        }
         CardEmulator.setListener(hceListener);
         refreshUi();
         if (waitingForStoragePermission) {
@@ -625,6 +732,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (nfcAdapter != null) {
+            try {
+                CardEmulation.getInstance(nfcAdapter).unsetPreferredService(this);
+            } catch (Exception ignored) {
+            }
+        }
         CardEmulator.setListener(null);
         super.onPause();
     }

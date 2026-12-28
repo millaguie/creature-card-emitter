@@ -53,4 +53,14 @@ public final class LoadedBackup {
         }
         return new LoadedBackup(uriString, name, root);
     }
+
+    /** Synthetic source for creatures stored in the app's local vault. */
+    public static LoadedBackup local(String name, JSONObject creatures) {
+        JSONObject root = new JSONObject();
+        try {
+            root.put("creatures", creatures != null ? creatures : new JSONObject());
+        } catch (Exception ignored) {
+        }
+        return new LoadedBackup("local://store", name, root);
+    }
 }

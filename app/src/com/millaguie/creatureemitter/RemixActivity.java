@@ -153,14 +153,16 @@ public class RemixActivity extends Activity {
 
     private void refreshUi() {
         rebuilding = true;
-        if (state.backups.isEmpty()) {
-            infoText.setText("No hay backups cargados. Vuelve y abre uno o varios .journal.");
+        if (state.backups.isEmpty() && state.localCount() == 0) {
+            infoText.setText("No hay backups ni criaturas en el almacén local. "
+                + "Vuelve y abre uno o varios .journal.");
         } else {
             infoText.setText("Backups cargados: " + state.backups.size()
                 + " · Criaturas únicas: " + state.creatures.size()
                 + " · Identidades disponibles: " + state.identities.size()
-                + "\nSe fusionan todas las criaturas; se conserva una sola identidad "
-                + "y el backup reemplazará el journal al importarlo.");
+                + " · Almacén local: " + state.localCount()
+                + "\nSe fusionan todas las criaturas (incluido el almacén local); "
+                + "se conserva una sola identidad y el backup reemplazará el journal al importarlo.");
         }
 
         List<String> keys = new ArrayList<>();
@@ -210,14 +212,14 @@ public class RemixActivity extends Activity {
     }
 
     private void generateRemix() {
-        if (state.backups.isEmpty()) {
-            Toast.makeText(this, "No hay backups cargados", Toast.LENGTH_SHORT).show();
+        if (state.creatures.isEmpty()) {
+            Toast.makeText(this, "No hay criaturas cargadas", Toast.LENGTH_SHORT).show();
             return;
         }
         final Identity chosen = NEW_PLAYER_KEY.equals(selectedKey)
             ? null : state.findIdentity(selectedKey);
         final boolean markNew = markPendingCheck.isChecked();
-        final List<LoadedBackup> snapshot = new ArrayList<>(state.backups);
+        final List<LoadedBackup> snapshot = state.getSourcesForRemix();
         saveBtn.setEnabled(false);
         statusText.setText("Generando backup remix...");
         executor.execute(new Runnable() {
