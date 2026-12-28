@@ -38,6 +38,7 @@ public class EditCreatureActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
+        state.ensureLoaded(getApplicationContext());
         original = state.getSelectedCreature();
         if (original == null) {
             Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
@@ -141,7 +142,7 @@ public class EditCreatureActivity extends Activity {
         Random random = new Random();
         for (int i = 0; i < 5000; i++) {
             String id = String.format(Locale.ROOT, "%04X", random.nextInt(0x10000));
-            if (!state.creatures.containsKey(id)) return id;
+            if (!state.hasCreature(id)) return id;
         }
         return "0001";
     }
@@ -192,7 +193,7 @@ public class EditCreatureActivity extends Activity {
         String idStr = idEdit.getText().toString().trim().toUpperCase(Locale.ROOT);
         if (!eventStr.matches("[0-9A-Fa-f]{4}")) { error("Event ID debe ser 4 hex"); return; }
         if (!idStr.matches("[0-9A-F]{4}")) { error("Creature ID debe ser 4 hex"); return; }
-        if (state.creatures.containsKey(idStr)) {
+        if (state.hasCreature(idStr)) {
             error("El ID " + idStr + " ya existe. Elige un ID nuevo.");
             return;
         }
@@ -210,7 +211,11 @@ public class EditCreatureActivity extends Activity {
         card[2] = (byte) typeId;
         card[3] = (byte) ((creatureId >> 8) & 0xFF);
         card[4] = (byte) (creatureId & 0xFF);
-        // bytes 5..8 (customFlags + playerId) and sprite 9..730 remain from original.
+        card[5] = 0; // customFlags
+        card[6] = 0; // playerId
+        card[7] = 0;
+        card[8] = 0;
+        // Sprite 9..730 remains from original.
         System.arraycopy(encode6Bit(name, 24, 18), 0, card, 731, 18);
         System.arraycopy(encode6Bit(t1, 16, 12), 0, card, 749, 12);
         System.arraycopy(encode6Bit(t2, 16, 12), 0, card, 761, 12);

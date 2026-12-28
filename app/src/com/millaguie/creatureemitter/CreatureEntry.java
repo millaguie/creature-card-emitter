@@ -84,7 +84,8 @@ public final class CreatureEntry {
             String t1 = decode6Bit(card, 749, 12, 16);
             String t2 = decode6Bit(card, 761, 12, 16);
             String t3 = decode6Bit(card, 773, 12, 16);
-            boolean verified = entry.optBoolean("verified", false);
+            boolean emptySig = hasEmptySignatureStatic(card);
+            boolean verified = !emptySig && EcdsaP192.verifyCached(card);
 
             return new CreatureEntry(id, name, t1, t2, t3, typeId, eventHex,
                 card, verified, sourceBackup);
@@ -153,8 +154,10 @@ public final class CreatureEntry {
         String t1 = decode6Bit(card, 749, 12, 16);
         String t2 = decode6Bit(card, 761, 12, 16);
         String t3 = decode6Bit(card, 773, 12, 16);
+        boolean emptySig = hasEmptySignatureStatic(card);
+        boolean actualVerified = !emptySig && (verified || EcdsaP192.verifyCached(card));
         return new CreatureEntry(id, name, t1, t2, t3, typeId, eventHex,
-            card, verified, sourceBackup);
+            card, actualVerified, sourceBackup);
     }
 
     public synchronized Bitmap getSpriteBitmap() {

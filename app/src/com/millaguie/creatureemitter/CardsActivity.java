@@ -6,9 +6,11 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.nfc.NfcAdapter;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,13 +22,18 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 /** Screen 3: physical NTAG216 cards — scan (auto-save with signature) and duplicate. */
 public class CardsActivity extends Activity {
     public static final String EXTRA_START_SCAN = "start_scan";
 
     private AppState state;
     private CardScanController scanController;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private boolean startScanOnResume = false;
+    private boolean nfcPrompted = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private AlertDialog infoDialog;
 
@@ -39,11 +46,19 @@ public class CardsActivity extends Activity {
     private Button chooseBtn;
 
     private final CardScanController.Listener scanListener = new CardScanController.Listener() {
-        @Override public void onCardScanned(CreatureEntry entry, boolean hasSignature) {
-            state.addScannedCard(getApplicationContext(), entry);
-            state.selectCreature(entry.id);
-            refreshUi();
-            showScanInfoBriefly(entry, hasSignature);
+        @Override public void onCardScanned(final CreatureEntry entry, boolean hasSignature) {
+            executor.execute(new Runnable() {
+                @Override public void run() {
+                    state.addScannedCard(getApplicationContext(), entry);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            state.selectCreature(entry.id);
+                            refreshUi();
+                            showScanInfoBriefly(entry);
+                        }
+                    });
+                }
+            });
         }
 
         @Override public void onDuplicateWritten(String name, boolean hasSignature) {
@@ -56,7 +71,7 @@ public class CardsActivity extends Activity {
                 .show();
         }
 
-        @Override public void onBackupReceived(JSONObject root) {
+        @Override public void onBackupReceived(JSONObject root, int sessionCode) {
             // Receiving backups belongs to BackupActivity.
         }
 
@@ -74,6 +89,7 @@ public class CardsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
+        state.ensureLoaded(getApplicationContext());
         scanController = new CardScanController(this, scanListener);
         setContentView(buildUi());
         if (savedInstanceState == null && getIntent() != null
@@ -170,7 +186,7 @@ public class CardsActivity extends Activity {
             + "comprueba la firma ECDSA P-192 (válida/inválida/sin firma), la guarda siempre "
             + "automáticamente en el almacén local con su firma incluida y muestra la "
             + "información durante 4 segundos.\n\nDuplicar escribe esos 888 bytes "
-            + "(con la firma si la tiene) en una NTAG216 virgen NDEF (CC E1 10 6F 00) y "
+            + "(con la firma si la tiene) en una NTAG216 virgen NDEF (CC E1 10 6D/6F 00) y "
             + "verifica la lectura.\n\nEl badge lee NTAG216 físicas; no puede leer la "
             + "emulación HCE Type 4 del móvil.");
         root.addView(hintText);
@@ -194,7 +210,7 @@ public class CardsActivity extends Activity {
         }
     }
 
-    private void showScanInfoBriefly(final CreatureEntry entry, boolean hasSignature) {
+    private void showScanInfoBriefly(final CreatureEntry entry) {
         if (infoDialog != null) {
             try { infoDialog.dismiss(); } catch (Exception ignored) {}
             infoDialog = null;
@@ -233,20 +249,31 @@ public class CardsActivity extends Activity {
         setIntent(intent);
         if (intent != null && intent.getBooleanExtra(EXTRA_START_SCAN, false)) {
             intent.removeExtra(EXTRA_START_SCAN);
-            if (scanController != null) scanController.startScan();
+            startScanOnResume = true;
+            nfcPrompted = false;
+            maybeStartPendingScan();
             return;
         }
         if (scanController != null) scanController.onNewIntent(intent);
+    }
+
+    private void maybeStartPendingScan() {
+        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
+        if (adapter != null && adapter.isEnabled()) {
+            startScanOnResume = false;
+            if (scanController != null) scanController.startScan();
+        } else if (!nfcPrompted) {
+            nfcPrompted = true;
+            Toast.makeText(this, "Activa NFC para escanear la tarjeta", Toast.LENGTH_SHORT).show();
+            try { startActivity(new Intent(Settings.ACTION_NFC_SETTINGS)); } catch (Exception ignored) {}
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refreshUi();
-        if (startScanOnResume) {
-            startScanOnResume = false;
-            if (scanController != null) scanController.startScan();
-        }
+        if (startScanOnResume) maybeStartPendingScan();
     }
 
     @Override
@@ -261,7 +288,9 @@ public class CardsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
         if (scanController != null) scanController.onDestroy();
+        executor.shutdownNow();
         super.onDestroy();
     }
 

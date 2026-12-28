@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 public class NdefHceService extends HostApduService {
     private static final String TAG = "CreatureEmitterHce";
     private static final byte[] AID_V2 = hex("D2760000850101");
-    private static final byte[] AID_V1 = hex("D2760000850100");
     private static final byte[] TYPE = "mysteryhack.com:cc1".getBytes(StandardCharsets.US_ASCII);
     private static final int PAYLOAD_LEN = 858;
 
@@ -53,8 +52,7 @@ public class NdefHceService extends HostApduService {
         int p1 = apdu[2] & 0xFF;
         int lc = apdu.length > 4 ? (apdu[4] & 0xFF) : 0;
         if (p1 == 0x04) { // select by DF name / AID
-            if (apdu.length >= 5 + lc &&
-                (matches(apdu, 5, lc, AID_V2) || matches(apdu, 5, lc, AID_V1))) {
+            if (apdu.length >= 5 + lc && matches(apdu, 5, lc, AID_V2)) {
                 selectedFile = 0;
                 ndefFile = null;
                 return sw(0x9000);

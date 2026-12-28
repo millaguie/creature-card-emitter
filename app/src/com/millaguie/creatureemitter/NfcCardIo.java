@@ -2,11 +2,14 @@ package com.millaguie.creatureemitter;
 
 import android.nfc.Tag;
 import android.nfc.tech.NfcA;
+import android.util.Log;
 
 import java.util.Arrays;
 
 /** Raw NTAG216 Type 2 read/write over NfcA (READ 0x30 / WRITE 0xA2). */
 public final class NfcCardIo {
+    private static final String TAG = "CreatureEmitterNdef";
+
     private NfcCardIo() {}
 
     /** Reads pages 4..225 (888 bytes) from an NTAG216, including TLV, NDEF and signature. */
@@ -19,18 +22,24 @@ public final class NfcCardIo {
             if (header == null || header.length < 16) {
                 throw new Exception("No se pudo leer la cabecera de la tarjeta");
             }
-            int b0 = header[12] & 0xFF;
-            int b1 = header[13] & 0xFF;
-            int b2 = header[14] & 0xFF;
-            if (b0 != 0xE1 || (b1 >> 4) != 1 || b2 != 0x6F) {
+            int cc2 = header[14] & 0xFF;
+            if (!isNtag216Cc(header)) {
                 throw new Exception(String.format(
                     "La tarjeta no es una NTAG216 NDEF (CC %02X%02X%02X%02X)",
-                    b0, b1, b2, header[15] & 0xFF));
+                    header[12] & 0xFF, header[13] & 0xFF, cc2, header[15] & 0xFF));
             }
             return readUserMemoryConnected(nfcA);
         } finally {
             closeQuietly(nfcA);
         }
+    }
+
+    private static boolean isNtag216Cc(byte[] header) {
+        if (header == null || header.length < 16) return false;
+        int b0 = header[12] & 0xFF;
+        int b1 = header[13] & 0xFF;
+        int b2 = header[14] & 0xFF;
+        return b0 == 0xE1 && (b1 >> 4) == 1 && (b2 == 0x6D || b2 == 0x6F);
     }
 
     private static byte[] readUserMemoryConnected(NfcA nfcA) throws Exception {
@@ -44,7 +53,6 @@ public final class NfcCardIo {
             System.arraycopy(resp, 0, user, out, 16);
             out += 16;
         }
-        // Pages 224..225: READ returns 16 bytes (pages 224..227); take the first 8.
         byte[] last = null;
         try {
             last = nfcA.transceive(new byte[] { 0x30, (byte) 224 });
@@ -62,7 +70,8 @@ public final class NfcCardIo {
 
     /**
      * Writes the 888-byte user memory to a fresh NDEF-formatted NTAG216 and verifies it.
-     * Pages 0..2 (UID) are left untouched; page 3 (CC) must already be NTAG216.
+     * Pages 0..2 (UID) are left untouched. CC E1 10 6D 00 or E1 10 6F 00 is accepted;
+     * for 6D we try to update it to 6F so standard NDEF stacks can see all 888 bytes.
      */
     public static void writeUserMemory(Tag tag, byte[] usermem) throws Exception {
         if (usermem == null || usermem.length != CardFormat.USERMEM_LEN) {
@@ -72,33 +81,32 @@ public final class NfcCardIo {
         if (nfcA == null) throw new Exception("La tarjeta destino no soporta NfcA / NTAG216");
         try {
             nfcA.connect();
-            byte[] header = null;
-            try {
-                header = nfcA.transceive(new byte[] { 0x30, 0x00 });
-            } catch (Exception ignored) {
+            byte[] header = nfcA.transceive(new byte[] { 0x30, 0x00 });
+            if (header == null || header.length < 16) {
+                throw new Exception("No se pudo leer la cabecera de la tarjeta destino");
             }
-            if (header != null && header.length >= 16) {
-                int b0 = header[12] & 0xFF;
-                int b1 = header[13] & 0xFF;
-                int b2 = header[14] & 0xFF;
-                if (b0 != 0xE1 || (b1 >> 4) != 1 || b2 != 0x6F) {
-                    throw new Exception(String.format(
-                        "La tarjeta destino no es una NTAG216 NDEF (CC %02X%02X%02X%02X)",
-                        b0, b1, b2, header[15] & 0xFF));
+            if (!isNtag216Cc(header)) {
+                throw new Exception(String.format(
+                    "La tarjeta destino no es una NTAG216 NDEF (CC %02X%02X%02X%02X)",
+                    header[12] & 0xFF, header[13] & 0xFF, header[14] & 0xFF,
+                    header[15] & 0xFF));
+            }
+            if ((header[14] & 0xFF) == 0x6D) {
+                try {
+                    writePage(nfcA, 3, new byte[] {
+                        (byte) 0xE1, 0x10, 0x6F, 0x00
+                    });
+                } catch (Exception e) {
+                    Log.w(TAG, "No se pudo actualizar CC 6D -> 6F; se continúa", e);
                 }
             }
             for (int i = 0; i < 222; i++) {
                 int page = 4 + i;
-                byte[] cmd = new byte[] {
-                    (byte) 0xA2, (byte) page,
+                byte[] data = new byte[] {
                     usermem[i * 4], usermem[i * 4 + 1],
                     usermem[i * 4 + 2], usermem[i * 4 + 3]
                 };
-                nfcA.transceive(cmd);
-                try {
-                    Thread.sleep(3);
-                } catch (InterruptedException ignored) {
-                }
+                writePage(nfcA, page, data);
             }
             byte[] verify = readUserMemoryConnected(nfcA);
             if (!Arrays.equals(verify, usermem)) {
@@ -107,6 +115,28 @@ public final class NfcCardIo {
         } finally {
             closeQuietly(nfcA);
         }
+    }
+
+    private static void writePage(NfcA nfcA, int page, byte[] data) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                byte[] cmd = new byte[] {
+                    (byte) 0xA2, (byte) page, data[0], data[1], data[2], data[3]
+                };
+                byte[] resp = nfcA.transceive(cmd);
+                if (resp != null && resp.length == 1 && (resp[0] & 0xFF) == 0x0A) {
+                    Thread.sleep(8);
+                    return;
+                }
+                last = new Exception("ACK inválido al escribir página " + page
+                    + (resp == null ? " (null)" : " (" + resp.length + " bytes)"));
+            } catch (Exception e) {
+                last = e;
+            }
+            Thread.sleep(12);
+        }
+        throw (last != null ? last : new Exception("WRITE falló en página " + page));
     }
 
     private static void closeQuietly(NfcA nfcA) {

@@ -6,7 +6,7 @@ Android app for Creature Cards. It reads `.journal` backups, manages a local car
 
 - Read one or more Creature Journal `.journal` backups from `Download`.
 - Store cards and player identities in a local SQLite database.
-- Scan physical NTAG216 cards and keep the full 888-byte user memory, including the 48-byte signature.
+- Scan physical NTAG216 cards: read the full 888-byte user memory and store the 858-byte payload, including the 48-byte signature.
 - Verify the signature with ECDSA P-192 / SHA-256 and the official MysteryHack public key.
 - Show `FIRMA VÁLIDA`, `FIRMA INVÁLIDA` or `SIN FIRMA`.
 - Emit the selected card from the phone as an NDEF Type 4 tag over NFC.

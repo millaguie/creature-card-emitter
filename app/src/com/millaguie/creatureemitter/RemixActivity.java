@@ -20,6 +20,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -64,6 +65,13 @@ public class RemixActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
+        state.ensureLoaded(getApplicationContext());
+        if (savedInstanceState != null) {
+            pendingTotal = savedInstanceState.getInt("pending_total", 0);
+            pendingNew = savedInstanceState.getInt("pending_new", 0);
+            pendingMarkNew = savedInstanceState.getBoolean("pending_mark_new", false);
+            pendingIdentityLabel = savedInstanceState.getString("pending_identity", "");
+        }
         setTitle("Backup remix");
         setContentView(buildUi());
         // NoActionBar theme: the in-layout title is drawn below the status bar via UiInsets.
@@ -162,24 +170,25 @@ public class RemixActivity extends Activity {
 
     private void refreshUi() {
         rebuilding = true;
-        if (state.backups.isEmpty() && state.localCount() == 0) {
+        List<Identity> identitiesSnapshot = state.getIdentitiesSnapshot();
+        if (state.backupCount() == 0 && state.localCount() == 0) {
             infoText.setText("No hay backups ni criaturas en el almacén local. "
                 + "Vuelve y abre uno o varios .journal.");
         } else {
-            infoText.setText("Backups cargados: " + state.backups.size()
-                + " · Criaturas únicas: " + state.creatures.size()
-                + " · Identidades disponibles: " + state.identities.size()
+            infoText.setText("Backups cargados: " + state.backupCount()
+                + " · Criaturas únicas: " + state.creatureCount()
+                + " · Identidades disponibles: " + identitiesSnapshot.size()
                 + " · Almacén local: " + state.localCount()
                 + "\nSe fusionan todas las criaturas (incluido el almacén local); "
                 + "se conserva una sola identidad y el backup reemplazará el journal al importarlo.");
         }
 
         List<String> keys = new ArrayList<>();
-        for (Identity identity : state.identities) keys.add(identity.key);
+        for (Identity identity : identitiesSnapshot) keys.add(identity.key);
         keys.add(NEW_PLAYER_KEY);
         if (selectedKey == null || !keys.contains(selectedKey)) {
-            selectedKey = state.identities.isEmpty()
-                ? NEW_PLAYER_KEY : state.identities.get(0).key;
+            selectedKey = identitiesSnapshot.isEmpty()
+                ? NEW_PLAYER_KEY : identitiesSnapshot.get(0).key;
         }
 
         identityGroup.removeAllViews();
@@ -233,7 +242,7 @@ public class RemixActivity extends Activity {
         Identity chosen = NEW_PLAYER_KEY.equals(selectedKey)
             ? null : state.findIdentity(selectedKey);
         renameIdentityBtn.setEnabled(chosen != null);
-        int total = state.creatures.size();
+        int total = state.creatureCount();
         int newCount = state.countNewForIdentity(chosen);
         String identityLabel = chosen == null
             ? "Sin identidad (jugador nuevo)" : chosen.label();
@@ -249,7 +258,7 @@ public class RemixActivity extends Activity {
     }
 
     private void generateRemix() {
-        if (state.creatures.isEmpty()) {
+        if (!state.hasCreatures()) {
             Toast.makeText(this, "No hay criaturas cargadas", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -264,8 +273,10 @@ public class RemixActivity extends Activity {
                 try {
                     final JournalRemix.Result result = JournalRemix.build(snapshot, chosen, markNew);
                     final String json = result.json.toString();
+                    writePendingFile(json);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
                             pendingJson = json;
                             pendingTotal = result.total;
                             pendingNew = result.newCount;
@@ -290,7 +301,7 @@ public class RemixActivity extends Activity {
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/json");
+        intent.setType("application/octet-stream");
         intent.putExtra(Intent.EXTRA_TITLE, "creature_journal_remix_" + stamp + ".journal");
         try {
             startActivityForResult(intent, REQ_CREATE);
@@ -301,18 +312,53 @@ public class RemixActivity extends Activity {
         }
     }
 
+    private File pendingFile() {
+        return new File(getCacheDir(), "remix_pending.json");
+    }
+
+    private void writePendingFile(String json) {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(pendingFile())) {
+            out.write(json.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String readPendingFile() {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(pendingFile())) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("pending_total", pendingTotal);
+        outState.putInt("pending_new", pendingNew);
+        outState.putBoolean("pending_mark_new", pendingMarkNew);
+        outState.putString("pending_identity", pendingIdentityLabel);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_CREATE) return;
-        if (resultCode != RESULT_OK || data == null || data.getData() == null || pendingJson == null) {
+        String restoredJson = pendingJson;
+        if (restoredJson == null) restoredJson = readPendingFile();
+        if (resultCode != RESULT_OK || data == null || data.getData() == null || restoredJson == null) {
             pendingJson = null;
+            pendingFile().delete();
             statusText.setText("Guardado cancelado.");
             updateSummary();
             return;
         }
         final Uri out = data.getData();
-        final String json = pendingJson;
+        final String json = restoredJson;
         final int total = pendingTotal;
         final int newCount = pendingNew;
         final boolean markNew = pendingMarkNew;
@@ -330,8 +376,10 @@ public class RemixActivity extends Activity {
                     } finally {
                         os.close();
                     }
+                    pendingFile().delete();
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
                             statusText.setText("Backup remix guardado: " + total
                                 + " criaturas · " + newCount + " nuevas para la identidad"
                                 + (markNew ? " (marcadas como pending)"

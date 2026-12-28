@@ -53,6 +53,7 @@ public class EmitActivity extends Activity {
     private boolean updatingUi = false;
     private boolean showLocalOnly = false;
     private boolean showSignedOnly = false;
+    private List<CreatureEntry> displayed = new ArrayList<>();
 
     private final Runnable stateListener = new Runnable() {
         @Override public void run() {
@@ -67,7 +68,7 @@ public class EmitActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (wasRead && state.queueMode) {
-                        boolean moved = state.advance(1);
+                        boolean moved = advanceDisplayed(1);
                         if (!moved) {
                             state.setQueueMode(false);
                             Toast.makeText(EmitActivity.this,
@@ -84,6 +85,7 @@ public class EmitActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
+        state.ensureLoaded(getApplicationContext());
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         setContentView(buildUi());
         adapter = new CreatureAdapter(this);
@@ -165,7 +167,7 @@ public class EmitActivity extends Activity {
         prevBtn.setText("◀ Anterior");
         prevBtn.setAllCaps(false);
         prevBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { state.advance(-1); }
+            @Override public void onClick(View v) { advanceDisplayed(-1); }
         });
         navRow.addView(prevBtn, new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -174,7 +176,7 @@ public class EmitActivity extends Activity {
         nextBtn.setText("Siguiente ▶");
         nextBtn.setAllCaps(false);
         nextBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { state.advance(1); }
+            @Override public void onClick(View v) { advanceDisplayed(1); }
         });
         LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -189,7 +191,7 @@ public class EmitActivity extends Activity {
         queueCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
                 if (!updatingUi) {
-                    if (isChecked && state.getSelectedCreature() == null && !state.creatures.isEmpty()) {
+                    if (isChecked && state.getSelectedCreature() == null && state.hasCreatures()) {
                         state.selectCreature(state.getSortedCreatures().get(0).id);
                     }
                     state.setQueueMode(isChecked);
@@ -342,14 +344,39 @@ public class EmitActivity extends Activity {
                 filtered.add(c);
             }
         }
+        displayed = filtered;
+        int displayedIndex = -1;
+        for (int i = 0; i < displayed.size(); i++) {
+            if (displayed.get(i).id.equals(state.currentCreatureId)) {
+                displayedIndex = i;
+                break;
+            }
+        }
+        prevBtn.setEnabled(displayedIndex > 0);
+        nextBtn.setEnabled(displayedIndex >= 0 && displayedIndex < displayed.size() - 1);
         adapter.setItems(filtered, state.currentCreatureId, state.getLocalIds());
-        if (state.creatures.isEmpty()) {
+        if (!state.hasCreatures()) {
             emptyText.setText("No hay criaturas. Abre un backup o escanea una tarjeta.");
         } else if (showSignedOnly && state.countSigned() == 0) {
             emptyText.setText("No hay criaturas con firma válida. Escanea una tarjeta original.");
         } else {
             emptyText.setText("No hay criaturas que coincidan con la búsqueda.");
         }
+    }
+
+    private boolean advanceDisplayed(int delta) {
+        if (displayed.isEmpty()) return false;
+        int idx = -1;
+        for (int i = 0; i < displayed.size(); i++) {
+            if (displayed.get(i).id.equals(state.currentCreatureId)) {
+                idx = i;
+                break;
+            }
+        }
+        int next = idx + delta;
+        if (next < 0 || next >= displayed.size()) return false;
+        state.selectCreature(displayed.get(next).id);
+        return true;
     }
 
     private void openNfcSettings() {
@@ -371,12 +398,14 @@ public class EmitActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+        CardEmulator.setEmitting(true);
         CardEmulator.setListener(hceListener);
         refreshUi();
     }
 
     @Override
     protected void onPause() {
+        CardEmulator.setEmitting(false);
         if (nfcAdapter != null) {
             try {
                 CardEmulation.getInstance(nfcAdapter).unsetPreferredService(this);
@@ -385,6 +414,12 @@ public class EmitActivity extends Activity {
         }
         CardEmulator.setListener(null);
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        state.removeListener(stateListener);
+        super.onDestroy();
     }
 
     private int dp(int value) {

@@ -3,10 +3,39 @@ package com.millaguie.creatureemitter;
 import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** ECDSA P-192 / SHA-256 verification against the official MysteryHack public key. */
 public final class EcdsaP192 {
     private EcdsaP192() {}
+
+    private static final int CACHE_SIZE = 512;
+    private static final Map<String, Boolean> CACHE = new LinkedHashMap<String, Boolean>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > CACHE_SIZE;
+        }
+    };
+
+    /** Cached verification keyed by the full signed card bytes. */
+    public static boolean verifyCached(byte[] payload) {
+        if (payload == null || payload.length < 857) return false;
+        try {
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            String key = new BigInteger(1, sha.digest(Arrays.copyOf(payload, 857))).toString(16);
+            synchronized (CACHE) {
+                Boolean cached = CACHE.get(key);
+                if (cached != null) return cached;
+            }
+            boolean result = verify(payload);
+            synchronized (CACHE) {
+                CACHE.put(key, result);
+            }
+            return result;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     private static final BigInteger P = new BigInteger(
         "fffffffffffffffffffffffffffffffeffffffffffffffff", 16);

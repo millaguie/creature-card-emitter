@@ -53,7 +53,10 @@ public final class LocalDb extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Version 1: no migrations yet.
+        for (int v = oldVersion + 1; v <= newVersion; v++) {
+            if (v == 1) onCreate(db);
+            // Future schema versions: add explicit non-destructive migrations here.
+        }
     }
 
     /** One-time migration from the old JSON files in filesDir. */
@@ -88,13 +91,17 @@ public final class LocalDb extends SQLiteOpenHelper {
             c = getReadableDatabase().query("cards",
                 new String[] { "id", "card", "verified" }, null, null, null, null, "id");
             while (c.moveToNext()) {
-                String id = c.getString(0);
-                byte[] card = c.getBlob(1);
-                boolean verified = c.getInt(2) != 0;
-                JSONObject entry = new JSONObject();
-                entry.put("card", Base64.encodeToString(card, Base64.NO_WRAP));
-                entry.put("verified", verified);
-                result.put(id, entry);
+                try {
+                    String id = c.getString(0);
+                    byte[] card = c.getBlob(1);
+                    boolean verified = c.getInt(2) != 0;
+                    JSONObject entry = new JSONObject();
+                    entry.put("card", Base64.encodeToString(card, Base64.NO_WRAP));
+                    entry.put("verified", verified);
+                    result.put(id, entry);
+                } catch (Exception rowError) {
+                    Log.w(TAG, "Fila de tarjeta corrupta omitida", rowError);
+                }
             }
         } catch (Exception e) {
             Log.w(TAG, "Error leyendo tarjetas locales", e);
@@ -150,13 +157,17 @@ public final class LocalDb extends SQLiteOpenHelper {
                 new String[] { "identity_key", "custom_name", "player_json" },
                 null, null, null, null, "identity_key");
             while (c.moveToNext()) {
-                String key = c.getString(0);
-                String name = c.getString(1);
-                JSONObject player = new JSONObject(c.getString(2));
-                JSONObject entry = new JSONObject();
-                entry.put("name", name);
-                entry.put("player", player);
-                result.put(key, entry);
+                try {
+                    String key = c.getString(0);
+                    String name = c.getString(1);
+                    JSONObject player = new JSONObject(c.getString(2));
+                    JSONObject entry = new JSONObject();
+                    entry.put("name", name);
+                    entry.put("player", player);
+                    result.put(key, entry);
+                } catch (Exception rowError) {
+                    Log.w(TAG, "Fila de identidad corrupta omitida", rowError);
+                }
             }
         } catch (Exception e) {
             Log.w(TAG, "Error leyendo identidades", e);

@@ -27,7 +27,7 @@ public final class CardScanController {
     public interface Listener {
         void onCardScanned(CreatureEntry entry, boolean hasSignature);
         void onDuplicateWritten(String name, boolean hasSignature);
-        void onBackupReceived(JSONObject root);
+        void onBackupReceived(JSONObject root, int sessionCode);
         void onError(String message);
     }
 
@@ -44,6 +44,7 @@ public final class CardScanController {
     private NfcAdapter nfcAdapter;
     private int mode = MODE_NONE;
     private boolean busy = false;
+    private volatile boolean cancelled = false;
     private AlertDialog waitDialog;
     private byte[] writeUsermem;
     private String writeName;
@@ -57,6 +58,7 @@ public final class CardScanController {
     public void startScan() {
         if (!ensureNfc() || busy) return;
         Log.i(TAG, "startScan");
+        cancelled = false;
         mode = MODE_SCAN;
         writeUsermem = null;
         writeName = null;
@@ -69,6 +71,7 @@ public final class CardScanController {
 
     public void startReceiveBackup() {
         if (!ensureNfc() || busy) return;
+        cancelled = false;
         mode = MODE_RECEIVE;
         writeUsermem = null;
         writeName = null;
@@ -112,7 +115,8 @@ public final class CardScanController {
             return;
         }
         writeName = selected.displayName();
-        writeHasSignature = !selected.hasEmptySignature();
+        writeHasSignature = selected.isSignatureValid();
+        cancelled = false;
         mode = MODE_WRITE;
         enableReaderMode();
         showWaitDialog("Escribir duplicado",
@@ -135,8 +139,16 @@ public final class CardScanController {
             return;
         }
         Log.i(TAG, "Tag techs=" + Arrays.toString(tag.getTechList()));
-
         final int currentMode = mode;
+        if (currentMode == MODE_RECEIVE) {
+            if (IsoDep.get(tag) == null) {
+                Log.i(TAG, "Ignoring non-IsoDep tag while receiving backup");
+                return;
+            }
+        } else if (NfcA.get(tag) == null) {
+            Log.i(TAG, "Ignoring non-NfcA tag while scanning/writing");
+            return;
+        }
         final byte[] data = writeUsermem;
         final String name = writeName;
         final boolean hasSig = writeHasSignature;
@@ -186,6 +198,7 @@ public final class CardScanController {
                 | ((meta[3] & 0xFF) << 8) | (meta[4] & 0xFF);
             int crc = ((meta[5] & 0xFF) << 24) | ((meta[6] & 0xFF) << 16)
                 | ((meta[7] & 0xFF) << 8) | (meta[8] & 0xFF);
+            final int sessionCode = ((meta[9] & 0xFF) << 8) | (meta[10] & 0xFF);
             if (len <= 0 || len > 15 * 1024 * 1024) throw new Exception("Tamaño inválido: " + len);
             int chunks = (len + BackupCodec.CHUNK_SIZE - 1) / BackupCodec.CHUNK_SIZE;
             if (chunks > 65535) throw new Exception("Backup demasiado grande");
@@ -209,8 +222,15 @@ public final class CardScanController {
             if (BackupCodec.crc32(compressed) != crc) throw new Exception("CRC32 incorrecto");
             String json = BackupCodec.decompress(compressed);
             final JSONObject root = new JSONObject(json);
-            if (root.optJSONObject("creatures") == null) {
-                throw new Exception("El backup no contiene 'creatures'");
+            JSONObject creatures = root.optJSONObject("creatures");
+            if (creatures == null) throw new Exception("El backup no contiene 'creatures'");
+            if (creatures.length() > 20000) throw new Exception("El backup tiene demasiadas criaturas");
+            java.util.Iterator<String> keys = creatures.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (CreatureEntry.parse(key, creatures.optJSONObject(key), "recibido") == null) {
+                    throw new Exception("El backup contiene una criatura inválida: " + key);
+                }
             }
             try {
                 iso.transceive(new byte[] {
@@ -218,9 +238,12 @@ public final class CardScanController {
                 });
             } catch (Exception ignored) {
             }
+            if (!shouldDeliver()) return;
             finishOperation();
             activity.runOnUiThread(new Runnable() {
-                @Override public void run() { listener.onBackupReceived(root); }
+                @Override public void run() {
+                    if (shouldDeliver()) listener.onBackupReceived(root, sessionCode);
+                }
             });
         } catch (final Exception e) {
             fail("Error recibiendo backup: " + err(e));
@@ -251,9 +274,12 @@ public final class CardScanController {
             if (entry == null) throw new Exception("No se pudo interpretar la criatura");
             Log.i(TAG, "scanTag: OK id=" + entry.id + " name=" + entry.displayName()
                 + " sig=" + hasSig + " valid=" + valid);
+            if (!shouldDeliver()) return;
             finishOperation();
             activity.runOnUiThread(new Runnable() {
-                @Override public void run() { listener.onCardScanned(entry, hasSig); }
+                @Override public void run() {
+                    if (shouldDeliver()) listener.onCardScanned(entry, hasSig);
+                }
             });
         } catch (final Exception e) {
             Log.e(TAG, "scanTag failed", e);
@@ -266,9 +292,12 @@ public final class CardScanController {
             Log.i(TAG, "writeTag: writing 888 bytes for " + name);
             NfcCardIo.writeUserMemory(tag, data);
             Log.i(TAG, "writeTag: OK");
+            if (!shouldDeliver()) return;
             finishOperation();
             activity.runOnUiThread(new Runnable() {
-                @Override public void run() { listener.onDuplicateWritten(name, hasSig); }
+                @Override public void run() {
+                    if (shouldDeliver()) listener.onDuplicateWritten(name, hasSig);
+                }
             });
         } catch (final Exception e) {
             Log.e(TAG, "writeTag failed", e);
@@ -276,11 +305,22 @@ public final class CardScanController {
         }
     }
 
+    private boolean shouldDeliver() {
+        return !cancelled && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
     private void fail(final String message) {
         Log.w(TAG, "fail: " + message);
+        if (!shouldDeliver()) {
+            busy = false;
+            mode = MODE_NONE;
+            return;
+        }
         finishOperation();
         activity.runOnUiThread(new Runnable() {
-            @Override public void run() { listener.onError(message); }
+            @Override public void run() {
+                if (shouldDeliver()) listener.onError(message);
+            }
         });
     }
 
@@ -290,6 +330,7 @@ public final class CardScanController {
         writeUsermem = null;
         writeName = null;
         writeHasSignature = false;
+        disableReaderMode();
         activity.runOnUiThread(new Runnable() {
             @Override public void run() { dismissWaitDialog(); }
         });
@@ -309,6 +350,7 @@ public final class CardScanController {
     }
 
     private void cancelInternal() {
+        cancelled = true;
         dismissWaitDialog();
         mode = MODE_NONE;
         busy = false;
@@ -343,7 +385,7 @@ public final class CardScanController {
             .setCancelable(false)
             .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
-                    if (!busy) cancelInternal();
+                    cancelInternal();
                 }
             })
             .show();
@@ -365,12 +407,11 @@ public final class CardScanController {
             if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
             PendingIntent pi = PendingIntent.getActivity(activity, 0, intent, flags);
             IntentFilter tech = new IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED);
-            IntentFilter tag = new IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED);
             String[][] techLists = mode == MODE_RECEIVE
                 ? new String[][] { new String[] { IsoDep.class.getName() } }
                 : new String[][] { new String[] { NfcA.class.getName() } };
             nfcAdapter.enableForegroundDispatch(activity, pi,
-                new IntentFilter[] { tech, tag }, techLists);
+                new IntentFilter[] { tech }, techLists);
         } catch (Exception e) {
             toast("No se pudo activar el lector NFC: " + err(e));
         }

@@ -13,15 +13,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Home dashboard: clear entry points to each section of the app. */
 public class MainActivity extends Activity {
     private AppState state;
     private TextView summaryText;
     private LinearLayout quickContainer;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private final Runnable stateListener = new Runnable() {
         @Override public void run() {
@@ -35,17 +32,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
+        state.ensureLoaded(getApplicationContext());
         setContentView(buildUi());
         state.addListener(stateListener);
         refreshUi();
-        executor.execute(new Runnable() {
-            @Override public void run() {
-                state.reloadFromPrefs(getApplicationContext());
-                runOnUiThread(new Runnable() {
-                    @Override public void run() { refreshUi(); }
-                });
-            }
-        });
     }
 
     private View buildUi() {
@@ -173,11 +163,14 @@ public class MainActivity extends Activity {
             ? "Ninguna criatura seleccionada"
             : "Seleccionada: " + selected.displayName() + " (" + selected.id + ")"
                 + " · " + selected.signatureLabel();
-        summaryText.setText("Backups: " + state.backups.size()
-            + " · Criaturas: " + state.creatures.size()
+        String summary = "Backups: " + state.backupCount()
+            + " · Criaturas: " + state.creatureCount()
             + "\nAlmacén local: " + state.localCount()
             + " · Firmadas: " + state.countSigned()
-            + "\n" + selectedLine);
+            + "\n" + selectedLine;
+        List<String> errors = state.getLoadErrorsSnapshot();
+        if (!errors.isEmpty()) summary += "\nError: " + errors.get(0);
+        summaryText.setText(summary);
         refreshQuickActions();
     }
 
@@ -219,7 +212,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         state.removeListener(stateListener);
-        executor.shutdownNow();
         super.onDestroy();
     }
 

@@ -20,7 +20,7 @@ public final class BackupCodec {
     public static final int INS_READ_CHUNK = 0x20;
     public static final int INS_STOP = 0x30;
     public static final int CHUNK_SIZE = 240;
-    public static final int META_LEN = 9;
+    public static final int META_LEN = 11;
 
     public static byte[] compress(String text) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -43,7 +43,7 @@ public final class BackupCodec {
             int total = 0;
             while ((n = in.read(buf)) != -1) {
                 total += n;
-                if (total > 32 * 1024 * 1024) throw new Exception("Backup descomprimido demasiado grande");
+                if (total > 16 * 1024 * 1024) throw new Exception("Backup descomprimido demasiado grande");
                 out.write(buf, 0, n);
             }
         } finally {

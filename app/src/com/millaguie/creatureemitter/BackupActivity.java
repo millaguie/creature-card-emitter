@@ -44,6 +44,8 @@ public class BackupActivity extends Activity {
 
     private boolean startSendOnResume = false;
     private boolean startReceiveOnResume = false;
+    private boolean nfcPrompted = false;
+    private int sendGeneration = 0;
     private AppState state;
     private NfcAdapter nfcAdapter;
     private CardScanController scanController;
@@ -67,19 +69,59 @@ public class BackupActivity extends Activity {
             // Not used in this screen.
         }
 
-        @Override public void onBackupReceived(JSONObject root) {
-            try {
-                LoadedBackup backup = state.addReceivedBackup(getApplicationContext(), root);
-                refreshUi();
-                new AlertDialog.Builder(BackupActivity.this)
-                    .setTitle("Backup recibido")
-                    .setMessage("Guardado en Descargas como:\n" + backup.name
-                        + "\n\nCriaturas: " + backup.creatures.length())
-                    .setPositiveButton("OK", null)
-                    .show();
-            } catch (Exception e) {
-                onError("No se pudo guardar el backup recibido: " + err(e));
+        @Override public void onBackupReceived(final JSONObject root, final int sessionCode) {
+            JSONObject creatures = root.optJSONObject("creatures");
+            int count = creatures != null ? creatures.length() : 0;
+            JSONObject player = root.optJSONObject("player");
+            String identity = "Ninguno";
+            if (player != null) {
+                String username = player.optString("username", "");
+                String pid = player.optString("player_id", "");
+                identity = !username.isEmpty() ? username : (!pid.isEmpty() ? pid : "Ninguno");
             }
+            new AlertDialog.Builder(BackupActivity.this)
+                .setTitle("Backup recibido")
+                .setMessage("Código de la sesión del emisor: " + sessionCode
+                    + "\nComprueba que coincide con el código que muestra el móvil emisor."
+                    + "\n\nCriaturas: " + count
+                    + "\nIdentidad: " + identity
+                    + "\n\n¿Guardar el backup en Descargas y cargarlo?")
+                .setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        statusText.setText("Guardando backup recibido...");
+                        executor.execute(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    final LoadedBackup backup = state.addReceivedBackup(
+                                        getApplicationContext(), root);
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            if (isFinishing() || isDestroyed()) return;
+                                            refreshUi();
+                                            new AlertDialog.Builder(BackupActivity.this)
+                                                .setTitle("Backup guardado")
+                                                .setMessage("Archivo: " + backup.name
+                                                    + "\nCriaturas: " + backup.creatures.length())
+                                                .setPositiveButton("OK", null)
+                                                .show();
+                                        }
+                                    });
+                                } catch (final Exception e) {
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            if (!isFinishing() && !isDestroyed()) {
+                                                onError("No se pudo guardar el backup recibido: " + err(e));
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                        });
+                    }
+                })
+                .setNegativeButton("Descartar", null)
+                .setCancelable(false)
+                .show();
         }
 
         @Override public void onError(String message) {
@@ -96,6 +138,7 @@ public class BackupActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
+        state.ensureLoaded(getApplicationContext());
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         scanController = new CardScanController(this, scanListener);
         setContentView(buildUi());
@@ -190,15 +233,16 @@ public class BackupActivity extends Activity {
     }
 
     private void refreshUi() {
-        statusText.setText("Backups cargados: " + state.backups.size()
-            + " · Criaturas: " + state.creatures.size()
+        statusText.setText("Backups cargados: " + state.backupCount()
+            + " · Criaturas: " + state.creatureCount()
             + " · Almacén local: " + state.localCount());
         StringBuilder sb = new StringBuilder();
-        if (state.backups.isEmpty()) {
+        List<LoadedBackup> snapshot = state.getBackupsSnapshot();
+        if (snapshot.isEmpty()) {
             sb.append("No hay backups cargados.");
         } else {
             sb.append("Backups cargados:\n");
-            for (LoadedBackup b : state.backups) {
+            for (LoadedBackup b : snapshot) {
                 sb.append("• ").append(b.name).append(" (").append(b.creatures.length())
                     .append(" criaturas)\n");
             }
@@ -244,6 +288,11 @@ public class BackupActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                         }
                     }
+                }
+            })
+            .setNeutralButton("Selector del sistema", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    launchSystemPicker();
                 }
             })
             .setNegativeButton("Cancelar", null)
@@ -339,7 +388,7 @@ public class BackupActivity extends Activity {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-            "application/json", "application/octet-stream"
+            "application/json", "application/octet-stream", "text/plain"
         });
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try {
@@ -377,8 +426,8 @@ public class BackupActivity extends Activity {
                         refreshUi();
                         if (errors.isEmpty()) {
                             Toast.makeText(BackupActivity.this,
-                                "Backups cargados: " + state.backups.size()
-                                    + " · Criaturas: " + state.creatures.size(),
+                                "Backups cargados: " + state.backupCount()
+                                    + " · Criaturas: " + state.creatureCount(),
                                 Toast.LENGTH_SHORT).show();
                         } else {
                             Toast.makeText(BackupActivity.this,
@@ -440,6 +489,7 @@ public class BackupActivity extends Activity {
             return;
         }
         final String json = source.root.toString();
+        final int generation = ++sendGeneration;
         statusText.setText("Comprimiendo backup...");
         executor.execute(new Runnable() {
             @Override public void run() {
@@ -449,18 +499,21 @@ public class BackupActivity extends Activity {
                         throw new Exception("Backup demasiado grande para NFC");
                     }
                     final int crc = BackupCodec.crc32(compressed);
+                    final int code = 1000 + new java.util.Random().nextInt(9000);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            if (generation != sendGeneration || isFinishing() || isDestroyed()) return;
                             refreshUi();
-                            BackupHceService.setTransfer(compressed, crc, source.name);
+                            BackupHceService.setTransfer(compressed, crc, source.name, code);
                             sendingBackup = true;
                             updatePreferredHceService();
-                            showSendingDialog(source.name, compressed.length);
+                            showSendingDialog(source.name, compressed.length, code);
                         }
                     });
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            if (generation != sendGeneration || isFinishing() || isDestroyed()) return;
                             refreshUi();
                             new AlertDialog.Builder(BackupActivity.this)
                                 .setTitle("Error")
@@ -474,7 +527,7 @@ public class BackupActivity extends Activity {
         });
     }
 
-    private void showSendingDialog(String sourceName, int compressedSize) {
+    private void showSendingDialog(String sourceName, int compressedSize, int code) {
         if (sendBackupDialog != null) {
             try { sendBackupDialog.dismiss(); } catch (Exception ignored) {}
         }
@@ -482,8 +535,9 @@ public class BackupActivity extends Activity {
             .setTitle("Enviando backup por NFC")
             .setMessage("Backup: " + sourceName
                 + "\nComprimido: " + String.format(Locale.US, "%.1f kB", compressedSize / 1024.0)
+                + "\nCódigo de sesión: " + code
                 + "\n\nMantén esta pantalla abierta y acerca el otro Creature Emitter en "
-                + "«Recibir backup NFC». Pulsa Detener al terminar.")
+                + "«Recibir backup NFC». Confirma que el receptor muestra el mismo código.")
             .setCancelable(false)
             .setPositiveButton("Detener", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
@@ -494,6 +548,7 @@ public class BackupActivity extends Activity {
     }
 
     private void stopSendingBackup() {
+        sendGeneration++;
         BackupHceService.clearTransfer();
         sendingBackup = false;
         if (sendBackupDialog != null) {
@@ -527,10 +582,24 @@ public class BackupActivity extends Activity {
         }
         if (intent != null && intent.getBooleanExtra(EXTRA_START_RECEIVE, false)) {
             intent.removeExtra(EXTRA_START_RECEIVE);
-            if (scanController != null) scanController.startReceiveBackup();
+            startReceiveOnResume = true;
+            nfcPrompted = false;
+            maybeStartPendingReceive();
             return;
         }
         if (scanController != null) scanController.onNewIntent(intent);
+    }
+
+    private void maybeStartPendingReceive() {
+        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
+        if (adapter != null && adapter.isEnabled()) {
+            startReceiveOnResume = false;
+            if (scanController != null) scanController.startReceiveBackup();
+        } else if (!nfcPrompted) {
+            nfcPrompted = true;
+            Toast.makeText(this, "Activa NFC para recibir el backup", Toast.LENGTH_SHORT).show();
+            try { startActivity(new Intent(Settings.ACTION_NFC_SETTINGS)); } catch (Exception ignored) {}
+        }
     }
 
     @Override
@@ -543,8 +612,7 @@ public class BackupActivity extends Activity {
             startSendOnResume = false;
             showSendBackupChooser();
         } else if (startReceiveOnResume) {
-            startReceiveOnResume = false;
-            if (scanController != null) scanController.startReceiveBackup();
+            maybeStartPendingReceive();
         }
         if (waitingForStoragePermission) {
             waitingForStoragePermission = false;
@@ -559,6 +627,8 @@ public class BackupActivity extends Activity {
 
     @Override
     protected void onPause() {
+        sendGeneration++;
+        BackupHceService.clearTransfer();
         if (sendingBackup) stopSendingBackup();
         if (scanController != null) scanController.onPause();
         if (nfcAdapter != null) {
@@ -572,6 +642,12 @@ public class BackupActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        sendGeneration++;
+        BackupHceService.clearTransfer();
+        if (sendBackupDialog != null) {
+            try { sendBackupDialog.dismiss(); } catch (Exception ignored) {}
+            sendBackupDialog = null;
+        }
         if (scanController != null) scanController.onDestroy();
         executor.shutdownNow();
         super.onDestroy();

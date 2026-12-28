@@ -1,11 +1,14 @@
 package com.millaguie.creatureemitter;
 
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
@@ -18,6 +21,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -50,6 +54,7 @@ public final class AppState {
     public String currentCreatureId;
     public boolean queueMode = false;
 
+    private boolean loaded = false;
     private List<CreatureEntry> sortedCache;
     private final List<Runnable> listeners = new ArrayList<>();
     private JSONObject localCreatures = new JSONObject();
@@ -58,40 +63,69 @@ public final class AppState {
 
     private AppState() {}
 
-    public synchronized List<String> loadFromUris(Context context, List<Uri> inputUris) {
+    /** Loads persisted backups, local vault and identities once per process. */
+    public synchronized void ensureLoaded(Context context) {
+        if (loaded) return;
+        loaded = true;
+        reloadFromPrefs(context);
+    }
+
+    public synchronized List<LoadedBackup> getBackupsSnapshot() {
+        return new ArrayList<>(backups);
+    }
+
+    public synchronized List<Identity> getIdentitiesSnapshot() {
+        return new ArrayList<>(identities);
+    }
+
+    public synchronized List<String> getLoadErrorsSnapshot() {
+        return new ArrayList<>(loadErrors);
+    }
+
+    public synchronized int backupCount() { return backups.size(); }
+    public synchronized int creatureCount() { return creatures.size(); }
+    public synchronized int identityCount() { return identities.size(); }
+    public synchronized boolean hasCreatures() { return !creatures.isEmpty(); }
+    public synchronized boolean hasCreature(String id) { return creatures.containsKey(id); }
+
+    public List<String> loadFromUris(Context context, List<Uri> inputUris) {
         ContentResolver cr = context.getContentResolver();
         LinkedHashSet<String> unique = new LinkedHashSet<>();
         for (Uri u : inputUris) if (u != null) unique.add(u.toString());
 
-        backups.clear();
-        creatures.clear();
-        identities.clear();
-        loadErrors.clear();
-        currentCreatureId = null;
-        sortedCache = null;
-        loadLocalStoreLocked(context);
-        loadIdentitiesLocked(context);
-
+        List<LoadedBackup> parsed = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
         for (String uriString : unique) {
             Uri uri = Uri.parse(uriString);
             String name = displayName(cr, uri);
             try (InputStream in = cr.openInputStream(uri)) {
                 if (in == null) throw new Exception("no se pudo abrir el archivo");
                 String text = new String(readAll(in), StandardCharsets.UTF_8);
-                LoadedBackup backup = LoadedBackup.parse(uriString, name, text);
-                backups.add(backup);
+                parsed.add(LoadedBackup.parse(uriString, name, text));
             } catch (Exception e) {
                 String msg = name + ": " + (e.getMessage() != null ? e.getMessage() : e.toString());
-                loadErrors.add(msg);
+                errors.add(msg);
                 Log.w(TAG, "No se pudo cargar backup " + uriString, e);
             }
         }
 
-        savePrefs(context, unique);
-        mergeIdentitiesFromBackupsLocked(context);
-        rebuildInternal();
-        notifyListeners();
-        return new ArrayList<>(loadErrors);
+        synchronized (this) {
+            backups.clear();
+            backups.addAll(parsed);
+            loadErrors.clear();
+            loadErrors.addAll(errors);
+            creatures.clear();
+            identities.clear();
+            currentCreatureId = null;
+            sortedCache = null;
+            loadLocalStoreLocked(context);
+            loadIdentitiesLocked(context);
+            savePrefs(context, unique);
+            mergeIdentitiesFromBackupsLocked(context);
+            rebuildInternal();
+            notifyListeners();
+            return new ArrayList<>(loadErrors);
+        }
     }
 
     public synchronized List<String> reloadFromPrefs(Context context) {
@@ -117,19 +151,6 @@ public final class AppState {
             return new ArrayList<>();
         }
         return loadFromUris(context, uris);
-    }
-
-    public synchronized void clearAll(Context context) {
-        backups.clear();
-        creatures.clear();
-        identities.clear();
-        loadErrors.clear();
-        currentCreatureId = null;
-        sortedCache = null;
-        CardEmulator.setPayload(null, null, null);
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove(KEY_URIS).apply();
-        notifyListeners();
     }
 
     private void savePrefs(Context context, Set<String> uris) {
@@ -177,7 +198,10 @@ public final class AppState {
             if (identity == null) {
                 JSONObject stored = savedIdentities.optJSONObject(backup.identityKey);
                 String custom = stored != null ? stored.optString("name", "") : "";
-                identity = new Identity(backup, custom);
+                JSONObject savedPlayer = stored != null ? stored.optJSONObject("player") : null;
+                identity = savedPlayer != null
+                    ? new Identity(backup.identityKey, savedPlayer, custom)
+                    : new Identity(backup, custom);
                 byKey.put(backup.identityKey, identity);
             }
             identity.addBackup(backup);
@@ -339,6 +363,7 @@ public final class AppState {
         if (ids == null || ids.isEmpty()) return 0;
         int added = 0;
         try {
+            JSONObject pending = new JSONObject();
             for (String rawId : ids) {
                 if (rawId == null) continue;
                 String id = rawId.trim().toUpperCase(Locale.ROOT);
@@ -346,17 +371,25 @@ public final class AppState {
                 if (entry == null) continue;
                 JSONObject stored = new JSONObject();
                 stored.put("card", Base64.encodeToString(entry.card, Base64.NO_WRAP));
-                stored.put("verified", entry.verified);
-                boolean existed = localCreatures.has(id);
+                stored.put("verified", entry.isSignatureValid());
+                pending.put(id, stored);
+                if (!localCreatures.has(id)) added++;
+            }
+            if (pending.length() == 0) return 0;
+            LocalDb.get(context).upsertCards(pending);
+            java.util.Iterator<String> it = pending.keys();
+            while (it.hasNext()) {
+                String id = it.next();
+                JSONObject stored = pending.optJSONObject(id);
+                if (stored == null) continue;
                 localCreatures.put(id, stored);
                 localIds.add(id);
-                if (!existed) added++;
             }
-            LocalDb.get(context).upsertCards(localCreatures);
             rebuildInternal();
             notifyListeners();
         } catch (Exception e) {
             Log.w(TAG, "No se pudo guardar en almacén local", e);
+            return 0;
         }
         return added;
     }
@@ -365,38 +398,84 @@ public final class AppState {
         return importIdsToLocal(context, new ArrayList<>(creatures.keySet()));
     }
 
-    /** Saves a backup received over NFC into Download and adds it to the loaded backups. */
+    /** Saves a received backup through MediaStore/app storage and adds it to loaded backups. */
     public synchronized LoadedBackup addReceivedBackup(Context context, JSONObject root)
             throws Exception {
         if (root == null || root.optJSONObject("creatures") == null) {
             throw new Exception("El backup recibido no tiene un objeto 'creatures' válido");
         }
+        JSONObject creatures = root.optJSONObject("creatures");
+        java.util.Iterator<String> keys = creatures.keys();
+        int validCount = 0;
+        while (keys.hasNext()) {
+            String key = keys.next();
+            JSONObject entry = creatures.optJSONObject(key);
+            if (entry == null || CreatureEntry.parse(key, entry, "recibido") == null) {
+                throw new Exception("El backup recibido contiene criaturas inválidas");
+            }
+            validCount++;
+        }
+        if (validCount > 20000) throw new Exception("El backup recibido tiene demasiadas criaturas");
+
         String json = root.toString();
-        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        File dir = new File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOWNLOADS);
-        if (!dir.exists()) dir.mkdirs();
-        String base = "creature_journal_nfc_" + stamp;
-        File file = new File(dir, base + ".journal");
-        int suffix = 1;
-        while (file.exists()) {
-            file = new File(dir, base + "_" + (suffix++) + ".journal");
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date());
+        String fileName = "creature_journal_nfc_" + stamp + ".journal";
+        // Validate before writing anything.
+        LoadedBackup.parse("pending://received", fileName, json);
+
+        Uri writeUri = null;
+        File internalFile = null;
+        String uriString;
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            writeUri = context.getContentResolver().insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (writeUri == null) throw new Exception("No se pudo crear el archivo en Descargas");
+            try (OutputStream os = context.getContentResolver().openOutputStream(writeUri)) {
+                if (os == null) throw new Exception("No se pudo abrir el archivo de destino");
+                os.write(json.getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            } catch (Exception e) {
+                try { context.getContentResolver().delete(writeUri, null, null); } catch (Exception ignored) {}
+                throw e;
+            }
+            uriString = writeUri.toString();
+        } else {
+            File dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) dir = context.getFilesDir();
+            if (!dir.exists()) dir.mkdirs();
+            internalFile = new File(dir, fileName);
+            try (FileOutputStream out = new FileOutputStream(internalFile)) {
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                if (internalFile.exists()) internalFile.delete();
+                throw e;
+            }
+            uriString = Uri.fromFile(internalFile).toString();
         }
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            out.write(json.getBytes(StandardCharsets.UTF_8));
+
+        try {
+            LoadedBackup backup = LoadedBackup.parse(uriString, fileName, json);
+            backups.add(backup);
+            LinkedHashSet<String> uris = new LinkedHashSet<>();
+            for (LoadedBackup b : backups) {
+                if (b.uriString != null && !b.uriString.isEmpty()) uris.add(b.uriString);
+            }
+            savePrefs(context, uris);
+            mergeIdentitiesFromBackupsLocked(context);
+            rebuildInternal();
+            notifyListeners();
+            return backup;
+        } catch (Exception e) {
+            if (writeUri != null) {
+                try { context.getContentResolver().delete(writeUri, null, null); } catch (Exception ignored) {}
+            }
+            if (internalFile != null && internalFile.exists()) internalFile.delete();
+            throw e;
         }
-        String name = file.getName();
-        String uriString = Uri.fromFile(file).toString();
-        LoadedBackup backup = LoadedBackup.parse(uriString, name, json);
-        backups.add(backup);
-        LinkedHashSet<String> uris = new LinkedHashSet<>();
-        for (LoadedBackup b : backups) {
-            if (b.uriString != null && !b.uriString.isEmpty()) uris.add(b.uriString);
-        }
-        savePrefs(context, uris);
-        mergeIdentitiesFromBackupsLocked(context);
-        rebuildInternal();
-        notifyListeners();
-        return backup;
     }
 
     /** Stores a card scanned from a physical tag, preserving the full 48-byte signature. */

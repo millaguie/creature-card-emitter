@@ -23,10 +23,13 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Screen 2: local vault and import/edit actions. */
 public class VaultActivity extends Activity {
     private AppState state;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private CreatureAdapter adapter;
 
     private TextView summaryText;
@@ -58,6 +61,7 @@ public class VaultActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
+        state.ensureLoaded(getApplicationContext());
         setContentView(buildUi());
         adapter = new CreatureAdapter(this);
         listView.setAdapter(adapter);
@@ -222,7 +226,7 @@ public class VaultActivity extends Activity {
 
     private void refreshUi() {
         updatingUi = true;
-        summaryText.setText("Cargadas: " + state.creatures.size()
+        summaryText.setText("Cargadas: " + state.creatureCount()
             + " · Almacén local: " + state.localCount()
             + " · Firmadas: " + state.countSigned());
         localOnlyCheck.setChecked(showLocalOnly);
@@ -243,7 +247,7 @@ public class VaultActivity extends Activity {
                 + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
         }
         importCurrentBtn.setEnabled(selected != null);
-        importAllBtn.setEnabled(!state.creatures.isEmpty());
+        importAllBtn.setEnabled(state.hasCreatures());
         editBtn.setEnabled(selected != null);
         refreshList();
         updatingUi = false;
@@ -265,7 +269,7 @@ public class VaultActivity extends Activity {
             }
         }
         adapter.setItems(filtered, state.currentCreatureId, state.getLocalIds());
-        if (state.creatures.isEmpty()) {
+        if (!state.hasCreatures()) {
             emptyText.setText("No hay criaturas cargadas. Abre un backup o escanea una tarjeta.");
         } else if (showLocalOnly && state.localCount() == 0) {
             emptyText.setText("El almacén local está vacío.\nDesmarca «Solo almacén local» y pulsa «Importar todas».");
@@ -282,25 +286,42 @@ public class VaultActivity extends Activity {
             Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
             return;
         }
-        List<String> ids = new ArrayList<>();
+        final List<String> ids = new ArrayList<>();
         ids.add(selected.id);
-        int added = state.importIdsToLocal(this, ids);
-        Toast.makeText(this, added > 0
-                ? "«" + selected.displayName() + "» importada al almacén local"
-                : "«" + selected.displayName() + "» ya estaba en el almacén local",
-            Toast.LENGTH_SHORT).show();
+        final String name = selected.displayName();
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                final int added = state.importIdsToLocal(getApplicationContext(), ids);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(VaultActivity.this, added > 0
+                                ? "«" + name + "» importada al almacén local"
+                                : "«" + name + "» ya estaba en el almacén local",
+                            Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
     }
 
     private void importAll() {
-        if (state.creatures.isEmpty()) {
+        if (!state.hasCreatures()) {
             Toast.makeText(this, "No hay criaturas para importar", Toast.LENGTH_SHORT).show();
             return;
         }
-        int added = state.importAllToLocal(this);
-        Toast.makeText(this, added > 0
-                ? "Importadas " + added + " criaturas al almacén local"
-                : "Todas las criaturas ya estaban en el almacén local",
-            Toast.LENGTH_SHORT).show();
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                final int added = state.importAllToLocal(getApplicationContext());
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(VaultActivity.this, added > 0
+                                ? "Importadas " + added + " criaturas al almacén local"
+                                : "Todas las criaturas ya estaban en el almacén local",
+                            Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
     }
 
     @Override
@@ -312,6 +333,7 @@ public class VaultActivity extends Activity {
     @Override
     protected void onDestroy() {
         state.removeListener(stateListener);
+        executor.shutdownNow();
         super.onDestroy();
     }
 

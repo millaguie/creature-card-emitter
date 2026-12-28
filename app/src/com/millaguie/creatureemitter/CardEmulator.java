@@ -14,7 +14,13 @@ public final class CardEmulator {
     private static volatile String currentId;
     private static volatile String currentName;
     private static volatile boolean readComplete = false;
+    private static volatile boolean emitting = false;
     private static volatile Listener listener;
+
+    public static void setEmitting(boolean active) {
+        emitting = active;
+        if (!active) readComplete = false;
+    }
 
     public static synchronized void setPayload(byte[] card, String id, String name) {
         payload = card == null ? null : Arrays.copyOf(card, card.length);
@@ -24,6 +30,7 @@ public final class CardEmulator {
     }
 
     public static byte[] getPayload() {
+        if (!emitting) return null;
         byte[] p = payload;
         return p == null ? null : Arrays.copyOf(p, p.length);
     }

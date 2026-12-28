@@ -51,7 +51,7 @@ public final class JournalRemix {
             List<JSONObject> entries = new ArrayList<>();
             for (LoadedBackup b : backups) {
                 JSONObject e = findEntryIgnoreCase(b.creatures, id);
-                if (e != null) entries.add(e);
+                if (e != null && CreatureEntry.parse(id, e, b.name) != null) entries.add(e);
             }
             if (entries.isEmpty()) continue;
 
@@ -65,10 +65,6 @@ public final class JournalRemix {
             LinkedHashMap<String, JSONObject> collMap = new LinkedHashMap<>();
             for (JSONObject e : entries) {
                 collectCollections(e.optJSONArray("collections"), collMap, globalCollections);
-                JSONArray fa = e.optJSONArray("found");
-                if (fa != null) {
-                    // Some older/foreign backups may nest collection info in found? no-op
-                }
             }
             if (!collMap.isEmpty()) {
                 JSONArray arr = new JSONArray();
@@ -88,9 +84,11 @@ public final class JournalRemix {
             }
             if (!note.isEmpty()) merged.put("note", note); else merged.remove("note");
 
-            // Verified: any source that says verified
-            boolean verified = false;
-            for (JSONObject e : entries) if (e.optBoolean("verified", false)) verified = true;
+            // Verified is derived from the actual card signature, never from the stored flag.
+            byte[] primaryCard = cardOf(primary);
+            boolean verified = primaryCard != null
+                && !CreatureEntry.hasEmptySignatureStatic(primaryCard)
+                && EcdsaP192.verifyCached(primaryCard);
             merged.put("verified", verified);
 
             // Discoveries
@@ -102,15 +100,9 @@ public final class JournalRemix {
                 found.put(d);
                 merged.put("found", found);
             } else {
-                JSONArray found = mergeFound(entries, markNewPending || !isNew);
+                JSONArray found = mergeFound(entries);
                 String eventHex = eventHexOf(primary);
-                if (found.length() == 0) {
-                    JSONObject d = new JSONObject();
-                    d.put("timestamp", now);
-                    d.put("event_id", eventHex);
-                    d.put("sync", "counted");
-                    found.put(d);
-                } else if (isNew && !markNewPending) {
+                if (isNew && !markNewPending) {
                     // Option off: do not accidentally sync new cards from other backups.
                     for (int i = 0; i < found.length(); i++) {
                         JSONObject d = found.optJSONObject(i);
@@ -120,6 +112,13 @@ public final class JournalRemix {
                             if (!d.has("event_id")) d.put("event_id", eventHex);
                         }
                     }
+                }
+                if (found.length() == 0) {
+                    JSONObject d = new JSONObject();
+                    d.put("timestamp", now);
+                    d.put("event_id", eventHex);
+                    d.put("sync", "counted");
+                    found.put(d);
                 }
                 merged.put("found", found);
             }
@@ -202,13 +201,16 @@ public final class JournalRemix {
         int bestScore = Integer.MIN_VALUE;
         for (LoadedBackup b : backups) {
             JSONObject e = findEntryIgnoreCase(b.creatures, id);
-            if (e == null) continue;
-            String secret = secretOf(e);
-            boolean verified = e.optBoolean("verified", false);
+            if (e == null || CreatureEntry.parse(id, e, b.name) == null) continue;
+            byte[] card = cardOf(e);
+            String secret = card != null ? CreatureEntry.secretOfCard(card) : "";
+            boolean hasNonEmptySig = card != null && !CreatureEntry.hasEmptySignatureStatic(card);
+            boolean verified = hasNonEmptySig && EcdsaP192.verifyCached(card);
             boolean fromChosen = chosen != null && !isNew && chosen.backups.contains(b);
             int score = 0;
             if (!secret.isEmpty()) score += 2000;
             if (verified) score += 100;
+            if (hasNonEmptySig) score += 20;
             if (fromChosen) score += 10;
             JSONArray found = e.optJSONArray("found");
             if (found != null && found.length() > 0) score += 1;
@@ -220,14 +222,14 @@ public final class JournalRemix {
         return best;
     }
 
-    private static String secretOf(JSONObject entry) {
+    private static byte[] cardOf(JSONObject entry) {
         try {
             String b64 = entry.optString("card", "");
-            if (b64.isEmpty()) return "";
+            if (b64.isEmpty()) return null;
             byte[] card = Base64.decode(b64, Base64.DEFAULT);
-            return CreatureEntry.secretOfCard(card);
+            return card.length >= 858 ? card : null;
         } catch (Exception e) {
-            return "";
+            return null;
         }
     }
 
@@ -297,9 +299,9 @@ public final class JournalRemix {
         }
     }
 
-    private static JSONArray mergeFound(List<JSONObject> entries, boolean merge) throws Exception {
+    private static JSONArray mergeFound(List<JSONObject> entries) throws Exception {
         LinkedHashMap<String, JSONObject> byKey = new LinkedHashMap<>();
-        if (merge) {
+        {
             for (JSONObject e : entries) {
                 JSONArray fa = e.optJSONArray("found");
                 if (fa == null) continue;
@@ -315,7 +317,10 @@ public final class JournalRemix {
                     }
                     String eventId = copy.optString("event_id", "");
                     if (eventId.isEmpty()) eventId = copy.optString("event", "");
-                    String key = eventId.isEmpty() ? "noevent" : "event:" + eventId.toUpperCase(Locale.ROOT);
+                    String key = eventId.isEmpty()
+                        ? "noevent:" + copy.optString("sync", "") + ":"
+                            + copy.optLong("timestamp", 0) + ":" + copy.optString("uid", "")
+                        : "event:" + eventId.toUpperCase(Locale.ROOT);
                     JSONObject existing = byKey.get(key);
                     if (existing == null) {
                         byKey.put(key, copy);

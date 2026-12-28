@@ -12,18 +12,21 @@ public class BackupHceService extends HostApduService {
 
     private static volatile byte[] transferData;
     private static volatile int transferCrc;
+    private static volatile int transferCode;
     private static volatile String transferName;
     private boolean selected = false;
 
-    public static synchronized void setTransfer(byte[] data, int crc, String name) {
+    public static synchronized void setTransfer(byte[] data, int crc, String name, int code) {
         transferData = data == null ? null : Arrays.copyOf(data, data.length);
         transferCrc = crc;
+        transferCode = code;
         transferName = name;
     }
 
     public static synchronized void clearTransfer() {
         transferData = null;
         transferCrc = 0;
+        transferCode = 0;
         transferName = null;
     }
 
@@ -49,6 +52,7 @@ public class BackupHceService extends HostApduService {
                 byte[] data = transferData;
                 if (data == null) return sw(0x6A82);
                 int crc = transferCrc;
+                int code = transferCode;
                 byte[] resp = new byte[BackupCodec.META_LEN + 2];
                 resp[0] = 1; // protocol version
                 int len = data.length;
@@ -60,8 +64,10 @@ public class BackupHceService extends HostApduService {
                 resp[6] = (byte) ((crc >> 16) & 0xFF);
                 resp[7] = (byte) ((crc >> 8) & 0xFF);
                 resp[8] = (byte) (crc & 0xFF);
-                resp[9] = (byte) 0x90;
-                resp[10] = 0x00;
+                resp[9] = (byte) ((code >> 8) & 0xFF);
+                resp[10] = (byte) (code & 0xFF);
+                resp[11] = (byte) 0x90;
+                resp[12] = 0x00;
                 Log.d(TAG, "GET_META len=" + len + " crc=" + crc);
                 return resp;
             }
@@ -80,6 +86,7 @@ public class BackupHceService extends HostApduService {
             }
             if (ins == BackupCodec.INS_STOP) {
                 Log.d(TAG, "STOP (name=" + transferName + ")");
+                clearTransfer();
                 return sw(0x9000);
             }
         }
