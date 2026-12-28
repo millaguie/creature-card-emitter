@@ -14,15 +14,26 @@ public final class Identity {
     public final String username;
     public final String playerKey;
     public final JSONObject playerJson;
+    public String customName;
     public final List<LoadedBackup> backups = new ArrayList<>();
     public final Set<String> baselineCreatureIds = new HashSet<>();
 
-    public Identity(LoadedBackup first) {
-        this.key = first.identityKey;
-        this.playerId = first.playerId;
-        this.username = first.username;
-        this.playerKey = first.playerKey;
-        this.playerJson = deepCopy(first.player);
+    public Identity(LoadedBackup first, String customName) {
+        this(first.identityKey, first.player, customName);
+    }
+
+    public Identity(String key, JSONObject playerJson, String customName) {
+        this.key = key;
+        this.playerJson = deepCopy(playerJson);
+        String pid = this.playerJson.optString("player_id", "").trim();
+        if (pid.isEmpty() && key != null) {
+            int bar = key.indexOf('|');
+            pid = bar > 0 ? key.substring(0, bar) : key;
+        }
+        this.playerId = pid;
+        this.username = this.playerJson.optString("username", "").trim();
+        this.playerKey = this.playerJson.optString("key", "").trim();
+        this.customName = customName == null ? "" : customName.trim();
     }
 
     public void addBackup(LoadedBackup backup) {
@@ -34,8 +45,11 @@ public final class Identity {
     }
 
     public String label() {
-        String who = username.isEmpty() ? playerId : username + " (" + playerId + ")";
-        return who + " · " + backups.size() + " backup(s) · "
+        String base = customName == null || customName.isEmpty()
+            ? (username.isEmpty() ? playerId : username) : customName;
+        String who = base;
+        if (!username.isEmpty() && !username.equals(base)) who = base + " [" + username + "]";
+        return who + " · ID " + playerId + " · " + backups.size() + " backup(s) · "
             + baselineCreatureIds.size() + " criaturas";
     }
 

@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Creature Emitter</string>
     <string name="remix_title">Backup remix</string>
+    <string name="edit_title">Editar criatura</string>
     <string name="hce_desc">Expose a Creature Card as NDEF</string>
     <string name="hce_aid_desc">Creature Card NDEF Type 4 Tag</string>
+    <string name="hce_backup_desc">Send a backup to another Creature Emitter</string>
+    <string name="hce_backup_aid_desc">Creature Emitter backup transfer</string>
 </resources>

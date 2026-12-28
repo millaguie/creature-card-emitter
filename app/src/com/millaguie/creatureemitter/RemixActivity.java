@@ -1,6 +1,8 @@
 package com.millaguie.creatureemitter;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -10,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -36,6 +39,7 @@ public class RemixActivity extends Activity {
 
     private TextView infoText;
     private RadioGroup identityGroup;
+    private Button renameIdentityBtn;
     private CheckBox markPendingCheck;
     private TextView summaryText;
     private Button saveBtn;
@@ -77,13 +81,8 @@ public class RemixActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView title = new TextView(this);
-        title.setText("Backup remix");
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setTextColor(Color.parseColor("#111111"));
-        title.setPadding(0, 0, 0, dp(10));
-        root.addView(title);
+        UiChrome.addHeader(this, root, "Backup remix",
+            "Fusiona backups, elige identidad y guarda un .journal nuevo");
 
         infoText = new TextView(this);
         infoText.setTextSize(14);
@@ -111,6 +110,16 @@ public class RemixActivity extends Activity {
             }
         });
         root.addView(identityGroup);
+
+        renameIdentityBtn = new Button(this);
+        renameIdentityBtn.setText("Renombrar identidad seleccionada");
+        renameIdentityBtn.setAllCaps(false);
+        renameIdentityBtn.setTextSize(13);
+        renameIdentityBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showRenameIdentityDialog(); }
+        });
+        root.addView(renameIdentityBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         markPendingCheck = new CheckBox(this);
         markPendingCheck.setText(
@@ -193,9 +202,37 @@ public class RemixActivity extends Activity {
         updateSummary();
     }
 
+    private void showRenameIdentityDialog() {
+        final Identity identity = NEW_PLAYER_KEY.equals(selectedKey)
+            ? null : state.findIdentity(selectedKey);
+        if (identity == null) {
+            Toast.makeText(this, "Selecciona una identidad guardada para renombrarla",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(identity.customName);
+        input.setHint(identity.username.isEmpty() ? identity.playerId : identity.username);
+        new AlertDialog.Builder(this)
+            .setTitle("Nombre para la identidad " + identity.playerId)
+            .setMessage("Este nombre se guarda en la app y se usa al elegir la identidad en el remix.")
+            .setView(input)
+            .setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    state.renameIdentity(getApplicationContext(), identity.key,
+                        input.getText().toString());
+                    refreshUi();
+                }
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
     private void updateSummary() {
         Identity chosen = NEW_PLAYER_KEY.equals(selectedKey)
             ? null : state.findIdentity(selectedKey);
+        renameIdentityBtn.setEnabled(chosen != null);
         int total = state.creatures.size();
         int newCount = state.countNewForIdentity(chosen);
         String identityLabel = chosen == null

@@ -1,0 +1,370 @@
+package com.millaguie.creatureemitter;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.nfc.NfcAdapter;
+import android.nfc.Tag;
+import android.nfc.tech.IsoDep;
+import android.nfc.tech.NfcA;
+import android.os.Build;
+import android.provider.Settings;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Reads/writes physical NTAG216 cards and receives backups from another Creature Emitter. */
+public final class CardScanController {
+    public interface Listener {
+        void onCardScanned(CreatureEntry entry, boolean hasSignature);
+        void onDuplicateWritten(String name, boolean hasSignature);
+        void onBackupReceived(JSONObject root);
+        void onError(String message);
+    }
+
+    private static final int MODE_NONE = 0;
+    private static final int MODE_SCAN = 1;
+    private static final int MODE_WRITE = 2;
+    private static final int MODE_RECEIVE = 3;
+
+    private final Activity activity;
+    private final Listener listener;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    private NfcAdapter nfcAdapter;
+    private int mode = MODE_NONE;
+    private boolean busy = false;
+    private AlertDialog waitDialog;
+    private byte[] writeUsermem;
+    private String writeName;
+    private boolean writeHasSignature;
+
+    public CardScanController(Activity activity, Listener listener) {
+        this.activity = activity;
+        this.listener = listener;
+    }
+
+    public void startScan() {
+        if (!ensureNfc() || busy) return;
+        mode = MODE_SCAN;
+        writeUsermem = null;
+        writeName = null;
+        writeHasSignature = false;
+        enableReaderMode();
+        showWaitDialog("Escanear tarjeta",
+            "Acerca la tarjeta Creature Card original a la parte trasera del móvil.\n"
+            + "Se leerán los 888 bytes de memoria de usuario, incluida la firma de 48 bytes.");
+    }
+
+    public void startReceiveBackup() {
+        if (!ensureNfc() || busy) return;
+        mode = MODE_RECEIVE;
+        writeUsermem = null;
+        writeName = null;
+        writeHasSignature = false;
+        enableReaderMode();
+        showWaitDialog("Recibir backup",
+            "Mantén esta pantalla abierta y acerca el otro Creature Emitter que está "
+            + "enviando el backup por NFC. No separes los móviles hasta que termine.");
+    }
+
+    public void startWrite(final CreatureEntry selected) {
+        if (selected == null) {
+            toast("Selecciona una criatura primero");
+            return;
+        }
+        if (selected.hasEmptySignature()) {
+            new AlertDialog.Builder(activity)
+                .setTitle("Tarjeta sin firma")
+                .setMessage("Esta criatura viene de un backup y no tiene firma. El duplicado "
+                    + "se escribirá sin firma: el badge lo acepta, pero la app del móvil no lo "
+                    + "verificará.\n\nPara un duplicado completo con firma, escanea primero la "
+                    + "tarjeta original con «Escanear tarjeta».")
+                .setPositiveButton("Continuar sin firma", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        beginWrite(selected);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+        } else {
+            beginWrite(selected);
+        }
+    }
+
+    private void beginWrite(CreatureEntry selected) {
+        if (!ensureNfc() || busy) return;
+        try {
+            writeUsermem = CardFormat.wrapPayload(selected.card);
+        } catch (Exception e) {
+            toast("No se pudo preparar el duplicado: " + err(e));
+            return;
+        }
+        writeName = selected.displayName();
+        writeHasSignature = !selected.hasEmptySignature();
+        mode = MODE_WRITE;
+        enableReaderMode();
+        showWaitDialog("Escribir duplicado",
+            "Acerca una tarjeta NTAG216 virgen a la parte trasera del móvil.\n"
+            + "Se escribirán 888 bytes" + (writeHasSignature ? " (firma incluida)" : " (sin firma)")
+            + " y se verificará la lectura. No separes la tarjeta hasta que termine.");
+    }
+
+    public void onNewIntent(Intent intent) {
+        if (mode == MODE_NONE || busy || intent == null) return;
+        String action = intent.getAction();
+        if (!NfcAdapter.ACTION_TECH_DISCOVERED.equals(action)
+            && !NfcAdapter.ACTION_TAG_DISCOVERED.equals(action)) return;
+        Tag tag = intent.getParcelableExtra(NfcAdapter.EXTRA_TAG);
+        if (tag == null) return;
+
+        final int currentMode = mode;
+        final byte[] data = writeUsermem;
+        final String name = writeName;
+        final boolean hasSig = writeHasSignature;
+        busy = true;
+        disableReaderMode();
+        if (waitDialog != null) {
+            waitDialog.setMessage(currentMode == MODE_SCAN
+                ? "Leyendo tarjeta... no la separes."
+                : currentMode == MODE_RECEIVE
+                    ? "Recibiendo backup... no separes los móviles."
+                    : "Escribiendo duplicado... no separes la tarjeta.");
+        }
+
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                if (currentMode == MODE_SCAN) scanTag(tag);
+                else if (currentMode == MODE_RECEIVE) receiveTag(tag);
+                else writeTag(tag, data, name, hasSig);
+            }
+        });
+    }
+
+    private void receiveTag(Tag tag) {
+        IsoDep iso = IsoDep.get(tag);
+        if (iso == null) {
+            fail("Error recibiendo backup: la etiqueta no es IsoDep");
+            return;
+        }
+        try {
+            iso.connect();
+            iso.setTimeout(5000);
+            byte[] select = new byte[] {
+                0x00, (byte) 0xA4, 0x04, 0x00, (byte) BackupCodec.AID.length,
+                BackupCodec.AID[0], BackupCodec.AID[1], BackupCodec.AID[2],
+                BackupCodec.AID[3], BackupCodec.AID[4], BackupCodec.AID[5]
+            };
+            checkSw(iso.transceive(select), "SELECT AID");
+            byte[] meta = iso.transceive(new byte[] {
+                (byte) 0x80, (byte) BackupCodec.INS_GET_META, 0x00, 0x00,
+                (byte) BackupCodec.META_LEN
+            });
+            checkSw(meta, "GET_META");
+            if (meta.length < BackupCodec.META_LEN + 2) throw new Exception("Metadatos incompletos");
+            int version = meta[0] & 0xFF;
+            if (version != 1) throw new Exception("Versión de protocolo no soportada: " + version);
+            int len = ((meta[1] & 0xFF) << 24) | ((meta[2] & 0xFF) << 16)
+                | ((meta[3] & 0xFF) << 8) | (meta[4] & 0xFF);
+            int crc = ((meta[5] & 0xFF) << 24) | ((meta[6] & 0xFF) << 16)
+                | ((meta[7] & 0xFF) << 8) | (meta[8] & 0xFF);
+            if (len <= 0 || len > 15 * 1024 * 1024) throw new Exception("Tamaño inválido: " + len);
+            int chunks = (len + BackupCodec.CHUNK_SIZE - 1) / BackupCodec.CHUNK_SIZE;
+            if (chunks > 65535) throw new Exception("Backup demasiado grande");
+            ByteArrayOutputStream out = new ByteArrayOutputStream(len);
+            for (int idx = 0; idx < chunks; idx++) {
+                byte[] cmd = new byte[] {
+                    (byte) 0x80, (byte) BackupCodec.INS_READ_CHUNK,
+                    (byte) ((idx >> 8) & 0xFF), (byte) (idx & 0xFF),
+                    (byte) BackupCodec.CHUNK_SIZE
+                };
+                byte[] resp = iso.transceive(cmd);
+                checkSw(resp, "READ_CHUNK " + idx);
+                int n = resp.length - 2;
+                if (n <= 0) throw new Exception("Chunk vacío en " + idx);
+                out.write(resp, 0, n);
+            }
+            byte[] compressed = out.toByteArray();
+            if (compressed.length != len) {
+                throw new Exception("Tamaño recibido distinto: " + compressed.length + " != " + len);
+            }
+            if (BackupCodec.crc32(compressed) != crc) throw new Exception("CRC32 incorrecto");
+            String json = BackupCodec.decompress(compressed);
+            final JSONObject root = new JSONObject(json);
+            if (root.optJSONObject("creatures") == null) {
+                throw new Exception("El backup no contiene 'creatures'");
+            }
+            try {
+                iso.transceive(new byte[] {
+                    (byte) 0x80, (byte) BackupCodec.INS_STOP, 0x00, 0x00, 0x00
+                });
+            } catch (Exception ignored) {
+            }
+            finishOperation();
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { listener.onBackupReceived(root); }
+            });
+        } catch (final Exception e) {
+            fail("Error recibiendo backup: " + err(e));
+        } finally {
+            try { iso.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static void checkSw(byte[] resp, String what) throws Exception {
+        if (resp == null || resp.length < 2) throw new Exception(what + ": respuesta vacía");
+        int sw1 = resp[resp.length - 2] & 0xFF;
+        int sw2 = resp[resp.length - 1] & 0xFF;
+        if (sw1 != 0x90 || sw2 != 0x00) {
+            throw new Exception(String.format("%s: SW %02X%02X", what, sw1, sw2));
+        }
+    }
+
+    private void scanTag(Tag tag) {
+        try {
+            byte[] usermem = NfcCardIo.readUserMemory(tag);
+            byte[] payload = CardFormat.extractPayload(usermem);
+            final boolean hasSig = !CreatureEntry.hasEmptySignatureStatic(payload);
+            final CreatureEntry entry = CreatureEntry.fromRawCard(payload, hasSig, "Tarjeta escaneada");
+            if (entry == null) throw new Exception("No se pudo interpretar la criatura");
+            finishOperation();
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { listener.onCardScanned(entry, hasSig); }
+            });
+        } catch (final Exception e) {
+            fail("Error leyendo la tarjeta: " + err(e));
+        }
+    }
+
+    private void writeTag(Tag tag, byte[] data, final String name, final boolean hasSig) {
+        try {
+            NfcCardIo.writeUserMemory(tag, data);
+            finishOperation();
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() { listener.onDuplicateWritten(name, hasSig); }
+            });
+        } catch (final Exception e) {
+            fail("Error escribiendo el duplicado: " + err(e));
+        }
+    }
+
+    private void fail(final String message) {
+        finishOperation();
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { listener.onError(message); }
+        });
+    }
+
+    private void finishOperation() {
+        busy = false;
+        mode = MODE_NONE;
+        writeUsermem = null;
+        writeName = null;
+        writeHasSignature = false;
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() { dismissWaitDialog(); }
+        });
+    }
+
+    public void onPause() {
+        if (mode != MODE_NONE && !busy) cancelInternal();
+        disableReaderMode();
+    }
+
+    public void onDestroy() {
+        dismissWaitDialog();
+        disableReaderMode();
+        executor.shutdownNow();
+    }
+
+    private void cancelInternal() {
+        dismissWaitDialog();
+        mode = MODE_NONE;
+        busy = false;
+        writeUsermem = null;
+        writeName = null;
+        writeHasSignature = false;
+        disableReaderMode();
+    }
+
+    private boolean ensureNfc() {
+        nfcAdapter = NfcAdapter.getDefaultAdapter(activity);
+        if (nfcAdapter == null) {
+            toast("Este dispositivo no tiene NFC");
+            return false;
+        }
+        if (!nfcAdapter.isEnabled()) {
+            toast("Activa NFC para leer/escribir tarjetas");
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
+            } catch (Exception ignored) {
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private void showWaitDialog(String title, String message) {
+        dismissWaitDialog();
+        waitDialog = new AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setCancelable(false)
+            .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    if (!busy) cancelInternal();
+                }
+            })
+            .show();
+    }
+
+    private void dismissWaitDialog() {
+        if (waitDialog != null) {
+            try { waitDialog.dismiss(); } catch (Exception ignored) {}
+            waitDialog = null;
+        }
+    }
+
+    private void enableReaderMode() {
+        if (nfcAdapter == null) return;
+        try {
+            Intent intent = new Intent(activity, activity.getClass())
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent pi = PendingIntent.getActivity(activity, 0, intent, flags);
+            IntentFilter tech = new IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED);
+            IntentFilter tag = new IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED);
+            String[][] techLists = mode == MODE_RECEIVE
+                ? new String[][] { new String[] { IsoDep.class.getName() } }
+                : new String[][] { new String[] { NfcA.class.getName() } };
+            nfcAdapter.enableForegroundDispatch(activity, pi,
+                new IntentFilter[] { tech, tag }, techLists);
+        } catch (Exception e) {
+            toast("No se pudo activar el lector NFC: " + err(e));
+        }
+    }
+
+    private void disableReaderMode() {
+        if (nfcAdapter == null) return;
+        try {
+            nfcAdapter.disableForegroundDispatch(activity);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void toast(String message) {
+        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private static String err(Exception e) {
+        return e.getMessage() != null ? e.getMessage() : e.toString();
+    }
+}

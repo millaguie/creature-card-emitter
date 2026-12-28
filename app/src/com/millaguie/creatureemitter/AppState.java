@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Environment;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
@@ -18,7 +19,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -34,6 +37,7 @@ public final class AppState {
     private static final String PREFS = "emitter_state";
     private static final String KEY_URIS = "backup_uris";
     private static final String LOCAL_STORE_FILE = "local_store.json";
+    private static final String IDENTITIES_FILE = "identities.json";
 
     private static final AppState INSTANCE = new AppState();
     public static AppState get() { return INSTANCE; }
@@ -50,6 +54,7 @@ public final class AppState {
     private final List<Runnable> listeners = new ArrayList<>();
     private JSONObject localCreatures = new JSONObject();
     private final Set<String> localIds = new HashSet<>();
+    private JSONObject savedIdentities = new JSONObject();
 
     private AppState() {}
 
@@ -65,6 +70,7 @@ public final class AppState {
         currentCreatureId = null;
         sortedCache = null;
         loadLocalStoreLocked(context);
+        loadIdentitiesLocked(context);
 
         for (String uriString : unique) {
             Uri uri = Uri.parse(uriString);
@@ -82,6 +88,7 @@ public final class AppState {
         }
 
         savePrefs(context, unique);
+        mergeIdentitiesFromBackupsLocked(context);
         rebuildInternal();
         notifyListeners();
         return new ArrayList<>(loadErrors);
@@ -89,6 +96,7 @@ public final class AppState {
 
     public synchronized List<String> reloadFromPrefs(Context context) {
         loadLocalStoreLocked(context);
+        loadIdentitiesLocked(context);
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String raw = prefs.getString(KEY_URIS, null);
         List<Uri> uris = new ArrayList<>();
@@ -167,10 +175,22 @@ public final class AppState {
             if (backup.identityKey == null) continue;
             Identity identity = byKey.get(backup.identityKey);
             if (identity == null) {
-                identity = new Identity(backup);
+                JSONObject stored = savedIdentities.optJSONObject(backup.identityKey);
+                String custom = stored != null ? stored.optString("name", "") : "";
+                identity = new Identity(backup, custom);
                 byKey.put(backup.identityKey, identity);
             }
             identity.addBackup(backup);
+        }
+        java.util.Iterator<String> savedIt = savedIdentities.keys();
+        while (savedIt.hasNext()) {
+            String key = savedIt.next();
+            if (byKey.containsKey(key)) continue;
+            JSONObject stored = savedIdentities.optJSONObject(key);
+            if (stored == null) continue;
+            JSONObject player = stored.optJSONObject("player");
+            if (player == null) continue;
+            byKey.put(key, new Identity(key, player, stored.optString("name", "")));
         }
         identities.addAll(byKey.values());
 
@@ -298,6 +318,14 @@ public final class AppState {
         return false;
     }
 
+    public synchronized int countSigned() {
+        int count = 0;
+        for (CreatureEntry c : creatures.values()) {
+            if (!c.hasEmptySignature()) count++;
+        }
+        return count;
+    }
+
     public synchronized Set<String> getLocalIds() {
         return new HashSet<>(localIds);
     }
@@ -324,7 +352,7 @@ public final class AppState {
                 localIds.add(id);
                 if (!existed) added++;
             }
-            saveLocalStoreLocked(context);
+            LocalDb.get(context).upsertCards(localCreatures);
             rebuildInternal();
             notifyListeners();
         } catch (Exception e) {
@@ -335,6 +363,59 @@ public final class AppState {
 
     public synchronized int importAllToLocal(Context context) {
         return importIdsToLocal(context, new ArrayList<>(creatures.keySet()));
+    }
+
+    /** Saves a backup received over NFC into Download and adds it to the loaded backups. */
+    public synchronized LoadedBackup addReceivedBackup(Context context, JSONObject root)
+            throws Exception {
+        if (root == null || root.optJSONObject("creatures") == null) {
+            throw new Exception("El backup recibido no tiene un objeto 'creatures' válido");
+        }
+        String json = root.toString();
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        File dir = new File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOWNLOADS);
+        if (!dir.exists()) dir.mkdirs();
+        String base = "creature_journal_nfc_" + stamp;
+        File file = new File(dir, base + ".journal");
+        int suffix = 1;
+        while (file.exists()) {
+            file = new File(dir, base + "_" + (suffix++) + ".journal");
+        }
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(json.getBytes(StandardCharsets.UTF_8));
+        }
+        String name = file.getName();
+        String uriString = Uri.fromFile(file).toString();
+        LoadedBackup backup = LoadedBackup.parse(uriString, name, json);
+        backups.add(backup);
+        LinkedHashSet<String> uris = new LinkedHashSet<>();
+        for (LoadedBackup b : backups) {
+            if (b.uriString != null && !b.uriString.isEmpty()) uris.add(b.uriString);
+        }
+        savePrefs(context, uris);
+        mergeIdentitiesFromBackupsLocked(context);
+        rebuildInternal();
+        notifyListeners();
+        return backup;
+    }
+
+    /** Stores a card scanned from a physical tag, preserving the full 48-byte signature. */
+    public synchronized void addScannedCard(Context context, CreatureEntry entry) {
+        if (entry == null) return;
+        try {
+            JSONObject stored = new JSONObject();
+            stored.put("card", Base64.encodeToString(entry.card, Base64.NO_WRAP));
+            stored.put("verified", !entry.hasEmptySignature());
+            localCreatures.put(entry.id, stored);
+            localIds.add(entry.id);
+            LocalDb.get(context).upsertCard(entry.id, entry.card, !entry.hasEmptySignature());
+            rebuildInternal();
+            currentCreatureId = entry.id;
+            applyCurrentPayload();
+            notifyListeners();
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo guardar la tarjeta escaneada", e);
+        }
     }
 
     /** Sources for remix: loaded backups plus a synthetic source for the local vault. */
@@ -351,30 +432,70 @@ public final class AppState {
     }
 
     private void loadLocalStoreLocked(Context context) {
-        localCreatures = new JSONObject();
-        File file = new File(context.getFilesDir(), LOCAL_STORE_FILE);
-        if (!file.exists()) return;
-        try (InputStream in = new FileInputStream(file)) {
-            String text = new String(readAll(in), StandardCharsets.UTF_8);
-            JSONObject root = new JSONObject(text);
-            JSONObject cr = root.optJSONObject("creatures");
-            if (cr != null) localCreatures = cr;
+        LocalDb db = LocalDb.get(context);
+        db.migrateLegacyJson(context);
+        localCreatures = db.loadLocalCreatures();
+    }
+
+    private void loadIdentitiesLocked(Context context) {
+        LocalDb db = LocalDb.get(context);
+        db.migrateLegacyJson(context);
+        savedIdentities = db.loadIdentities();
+    }
+
+    private void saveIdentitiesLocked(Context context) {
+        LocalDb.get(context).saveIdentities(savedIdentities);
+    }
+
+    private void mergeIdentitiesFromBackupsLocked(Context context) {
+        boolean dirty = false;
+        try {
+            for (LoadedBackup backup : backups) {
+                if (backup.identityKey == null) continue;
+                JSONObject stored = savedIdentities.optJSONObject(backup.identityKey);
+                if (stored == null) {
+                    stored = new JSONObject();
+                    String defaultName = backup.username.isEmpty()
+                        ? backup.playerId : backup.username;
+                    stored.put("name", defaultName);
+                    stored.put("player", new JSONObject(backup.player.toString()));
+                    savedIdentities.put(backup.identityKey, stored);
+                    dirty = true;
+                } else {
+                    if (backup.player.length() > 0) {
+                        stored.put("player", new JSONObject(backup.player.toString()));
+                        dirty = true;
+                    }
+                    if (stored.optString("name", "").trim().isEmpty()) {
+                        String defaultName = backup.username.isEmpty()
+                            ? backup.playerId : backup.username;
+                        stored.put("name", defaultName);
+                        dirty = true;
+                    }
+                }
+            }
+            if (dirty) saveIdentitiesLocked(context);
         } catch (Exception e) {
-            Log.w(TAG, "No se pudo leer el almacén local", e);
+            Log.w(TAG, "No se pudieron actualizar las identidades", e);
         }
     }
 
-    private void saveLocalStoreLocked(Context context) {
+    public synchronized boolean renameIdentity(Context context, String key, String newName) {
+        if (key == null) return false;
         try {
-            JSONObject root = new JSONObject();
-            root.put("version", 1);
-            root.put("creatures", localCreatures);
-            File file = new File(context.getFilesDir(), LOCAL_STORE_FILE);
-            try (FileOutputStream out = new FileOutputStream(file)) {
-                out.write(root.toString().getBytes(StandardCharsets.UTF_8));
+            JSONObject stored = savedIdentities.optJSONObject(key);
+            if (stored == null) return false;
+            String name = newName == null ? "" : newName.trim();
+            stored.put("name", name);
+            for (Identity identity : identities) {
+                if (identity.key.equals(key)) identity.customName = name;
             }
+            saveIdentitiesLocked(context);
+            notifyListeners();
+            return true;
         } catch (Exception e) {
-            Log.w(TAG, "No se pudo escribir el almacén local", e);
+            Log.w(TAG, "No se pudo renombrar la identidad", e);
+            return false;
         }
     }
 

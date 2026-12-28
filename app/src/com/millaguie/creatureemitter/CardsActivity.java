@@ -1,0 +1,253 @@
+package com.millaguie.creatureemitter;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+/** Screen 3: physical NTAG216 cards — scan (auto-save with signature) and duplicate. */
+public class CardsActivity extends Activity {
+    private AppState state;
+    private CardScanController scanController;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private AlertDialog infoDialog;
+
+    private ImageView spriteView;
+    private TextView nameText;
+    private TextView metaText;
+    private TextView hintText;
+    private Button scanBtn;
+    private Button duplicateBtn;
+    private Button chooseBtn;
+
+    private final CardScanController.Listener scanListener = new CardScanController.Listener() {
+        @Override public void onCardScanned(CreatureEntry entry, boolean hasSignature) {
+            state.addScannedCard(getApplicationContext(), entry);
+            state.selectCreature(entry.id);
+            refreshUi();
+            showScanInfoBriefly(entry, hasSignature);
+        }
+
+        @Override public void onDuplicateWritten(String name, boolean hasSignature) {
+            refreshUi();
+            new AlertDialog.Builder(CardsActivity.this)
+                .setTitle("Duplicado completo escrito")
+                .setMessage("Se escribió y verificó la tarjeta de «" + name + "»"
+                    + " (888 bytes, firma " + (hasSignature ? "incluida" : "sin firma") + ").")
+                .setPositiveButton("OK", null)
+                .show();
+        }
+
+        @Override public void onBackupReceived(JSONObject root) {
+            // Receiving backups belongs to BackupActivity.
+        }
+
+        @Override public void onError(String message) {
+            refreshUi();
+            new AlertDialog.Builder(CardsActivity.this)
+                .setTitle("Error NFC")
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show();
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        state = AppState.get();
+        scanController = new CardScanController(this, scanListener);
+        setContentView(buildUi());
+        refreshUi();
+    }
+
+    private View buildUi() {
+        LinearLayout root = UiChrome.root(this);
+        UiChrome.addHeader(this, root, "Tarjetas físicas",
+            "Escanea una tarjeta real o escribe un duplicado completo en una NTAG216");
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.HORIZONTAL);
+        panel.setGravity(Gravity.CENTER_VERTICAL);
+        panel.setPadding(dp(10), dp(10), dp(10), dp(10));
+        panel.setBackgroundColor(Color.parseColor("#EEF2F7"));
+
+        spriteView = new ImageView(this);
+        int size = dp(76);
+        LinearLayout.LayoutParams imgLp = new LinearLayout.LayoutParams(size, size);
+        imgLp.setMargins(0, 0, dp(12), 0);
+        spriteView.setLayoutParams(imgLp);
+        spriteView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        spriteView.setBackgroundColor(Color.WHITE);
+        spriteView.setPadding(dp(2), dp(2), dp(2), dp(2));
+        panel.addView(spriteView);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        nameText = new TextView(this);
+        nameText.setTextSize(18);
+        nameText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        nameText.setTextColor(Color.parseColor("#111111"));
+        metaText = new TextView(this);
+        metaText.setTextSize(12);
+        metaText.setTextColor(Color.parseColor("#444444"));
+        metaText.setPadding(0, dp(2), 0, 0);
+        texts.addView(nameText);
+        texts.addView(metaText);
+        panel.addView(texts);
+        root.addView(panel);
+
+        chooseBtn = new Button(this);
+        chooseBtn.setText("Elegir criatura en Emitir");
+        chooseBtn.setAllCaps(false);
+        chooseBtn.setTextSize(13);
+        chooseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(CardsActivity.this, EmitActivity.class));
+            }
+        });
+        root.addView(chooseBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        scanBtn = new Button(this);
+        scanBtn.setText("Escanear tarjeta");
+        scanBtn.setAllCaps(false);
+        scanBtn.setTextSize(16);
+        scanBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (scanController != null) scanController.startScan();
+            }
+        });
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scanLp.setMargins(0, dp(10), 0, dp(4));
+        root.addView(scanBtn, scanLp);
+
+        duplicateBtn = new Button(this);
+        duplicateBtn.setText("Duplicar tarjeta en NTAG216");
+        duplicateBtn.setAllCaps(false);
+        duplicateBtn.setTextSize(16);
+        duplicateBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (scanController != null) {
+                    scanController.startWrite(state.getSelectedCreature());
+                }
+            }
+        });
+        root.addView(duplicateBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        hintText = new TextView(this);
+        hintText.setTextSize(12);
+        hintText.setTextColor(Color.parseColor("#555555"));
+        hintText.setPadding(0, dp(12), 0, 0);
+        hintText.setText("Escanear lee los 888 bytes de memoria de la tarjeta original, "
+            + "la guarda automáticamente en el almacén local con su firma incluida y muestra "
+            + "la información durante 4 segundos.\n\nDuplicar escribe esos 888 bytes "
+            + "(con la firma si la tiene) en una NTAG216 virgen NDEF (CC E1 10 6F 00) y "
+            + "verifica la lectura.\n\nEl badge lee NTAG216 físicas; no puede leer la "
+            + "emulación HCE Type 4 del móvil.");
+        root.addView(hintText);
+        return root;
+    }
+
+    private void refreshUi() {
+        CreatureEntry selected = state.getSelectedCreature();
+        if (selected == null) {
+            spriteView.setImageDrawable(null);
+            nameText.setText("Ninguna criatura seleccionada");
+            metaText.setText("Elige una en Emitir o escanea una tarjeta");
+            duplicateBtn.setEnabled(false);
+        } else {
+            spriteView.setImageBitmap(selected.getSpriteBitmap());
+            nameText.setText(selected.displayName() + " (" + selected.id + ")");
+            metaText.setText(selected.typeName + " · Evento " + selected.eventIdHex
+                + (selected.hasEmptySignature() ? " · SIN FIRMA" : " · FIRMA ✓")
+                + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
+            duplicateBtn.setEnabled(true);
+        }
+    }
+
+    private void showScanInfoBriefly(final CreatureEntry entry, boolean hasSignature) {
+        if (infoDialog != null) {
+            try { infoDialog.dismiss(); } catch (Exception ignored) {}
+            infoDialog = null;
+        }
+        String message = "Nombre: " + entry.displayName()
+            + "\nID: " + entry.id + " · Tipo: " + entry.typeName
+            + " · Evento: " + entry.eventIdHex
+            + "\nTraits: " + entry.trait1 + " / " + entry.trait2 + " / " + entry.trait3
+            + "\nFirma: " + (hasSignature ? "incluida (48 bytes)" : "SIN FIRMA")
+            + "\n\nGuardada automáticamente en el almacén local.";
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Tarjeta leída")
+            .setMessage(message)
+            .setPositiveButton("Cerrar", null)
+            .create();
+        infoDialog = dialog;
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                if (infoDialog == dialog) infoDialog = null;
+            }
+        });
+        dialog.show();
+        mainHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (infoDialog == dialog) {
+                    infoDialog = null;
+                    try { dialog.dismiss(); } catch (Exception ignored) {}
+                }
+            }
+        }, 4000);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (scanController != null) scanController.onNewIntent(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshUi();
+    }
+
+    @Override
+    protected void onPause() {
+        if (infoDialog != null) {
+            try { infoDialog.dismiss(); } catch (Exception ignored) {}
+            infoDialog = null;
+        }
+        if (scanController != null) scanController.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (scanController != null) scanController.onDestroy();
+        super.onDestroy();
+    }
+
+    private int dp(int value) {
+        return UiChrome.dp(this, value);
+    }
+}

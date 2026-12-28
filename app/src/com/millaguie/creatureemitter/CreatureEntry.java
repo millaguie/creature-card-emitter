@@ -6,8 +6,9 @@ import android.util.Base64;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
-/** One creature parsed from a journal backup. */
+/** One creature parsed from a journal backup or a physical NFC card. */
 public final class CreatureEntry {
     public static final String ALPHABET =
         " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-";
@@ -110,10 +111,33 @@ public final class CreatureEntry {
 
     /** True when bytes 809..856 are all zero (journal backups strip the signature). */
     public boolean hasEmptySignature() {
+        return hasEmptySignatureStatic(card);
+    }
+
+    public static boolean hasEmptySignatureStatic(byte[] card) {
+        if (card == null) return true;
         for (int i = 809; i < 857 && i < card.length; i++) {
             if (card[i] != 0) return false;
         }
         return true;
+    }
+
+    /** Build an entry from an 858-byte card payload read from a physical card. */
+    public static CreatureEntry fromRawCard(byte[] raw, boolean verified, String sourceBackup) {
+        if (raw == null || raw.length < 858) return null;
+        byte[] card = Arrays.copyOf(raw, 858);
+        int typeId = card[2] & 0xFF;
+        if (typeId < 1 || typeId > 8) typeId = 1;
+        int eventId = ((card[0] & 0xFF) << 8) | (card[1] & 0xFF);
+        String eventHex = String.format("%04X", eventId);
+        String id = String.format("%04X",
+            ((card[3] & 0xFF) << 8) | (card[4] & 0xFF));
+        String name = decode6Bit(card, 731, 18, 24);
+        String t1 = decode6Bit(card, 749, 12, 16);
+        String t2 = decode6Bit(card, 761, 12, 16);
+        String t3 = decode6Bit(card, 773, 12, 16);
+        return new CreatureEntry(id, name, t1, t2, t3, typeId, eventHex,
+            card, verified, sourceBackup);
     }
 
     public synchronized Bitmap getSpriteBitmap() {
