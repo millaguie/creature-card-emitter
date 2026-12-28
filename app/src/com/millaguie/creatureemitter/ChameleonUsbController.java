@@ -184,6 +184,7 @@ public final class ChameleonUsbController {
             }
             try {
                 sendCommand(conn, outEp, inEp, 1000, null); // GET_APP_VERSION handshake
+                sendCommand(conn, outEp, inEp, 1001, new byte[] { 0 }); // tag emulator mode
                 byte[] slotType = new byte[] {
                     (byte) (slot - 1), 0x04, 0x4E // NTAG_216 = 1102
                 };
