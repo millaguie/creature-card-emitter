@@ -1,13 +1,18 @@
 package com.millaguie.creatureemitter;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.nfc.NfcAdapter;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -24,14 +29,20 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final int REQ_OPEN = 1001;
+    private static final int REQ_SYSTEM_PICKER = 1001;
+    private boolean waitingForStoragePermission = false;
 
     private AppState state;
     private NfcAdapter nfcAdapter;
@@ -365,43 +376,171 @@ public class MainActivity extends Activity {
             : "No hay criaturas que coincidan con la búsqueda.");
     }
 
+    private static final class BackupFile {
+        final String name;
+        final Uri uri;
+        final long size;
+        final long modified;
+        final String label;
+
+        BackupFile(String name, Uri uri, long size, long modified, String label) {
+            this.name = name;
+            this.uri = uri;
+            this.size = size;
+            this.modified = modified;
+            this.label = label;
+        }
+    }
+
     private void openBackups() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!Environment.isExternalStorageManager()) {
+                requestAllFilesAccess();
+                return;
+            }
+            showBackupPicker();
+        } else {
+            launchSystemPicker();
+        }
+    }
+
+    private void requestAllFilesAccess() {
+        new AlertDialog.Builder(this)
+            .setTitle("Acceso a Descargas")
+            .setMessage("Para abrir directamente la carpeta de backups y mostrar solo archivos "
+                + ".journal/.json, concede a la app acceso a todos los archivos. Solo se usa para "
+                + "leer Descargas; la app no tiene permiso de Internet.")
+            .setPositiveButton("Conceder", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    waitingForStoragePermission = true;
+                    try {
+                        Intent intent = new Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + getPackageName()));
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        try {
+                            startActivity(new Intent(
+                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        } catch (Exception e2) {
+                            waitingForStoragePermission = false;
+                            Toast.makeText(MainActivity.this,
+                                "No se pudo abrir los ajustes de acceso a archivos: " + e2,
+                                Toast.LENGTH_LONG).show();
+                        }
+                    }
+                }
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    /** Lists only .journal/.json files in the default backup directory (Download). */
+    private void showBackupPicker() {
+        File dir = new File(Environment.getExternalStorageDirectory(),
+            Environment.DIRECTORY_DOWNLOADS);
+        List<BackupFile> found = new ArrayList<>();
+        File[] raw = dir.listFiles();
+        if (raw != null) {
+            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
+            for (File f : raw) {
+                if (f == null || !f.isFile()) continue;
+                String name = f.getName();
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (!lower.endsWith(".journal") && !lower.endsWith(".json")) continue;
+                long size = f.length();
+                long modified = f.lastModified();
+                String sizeStr = size >= 1024
+                    ? String.format(Locale.US, "%.1f kB", size / 1024.0)
+                    : size + " B";
+                String label = name + "\n" + sizeStr
+                    + (modified > 0 ? " · " + fmt.format(new Date(modified)) : "");
+                found.add(new BackupFile(name, Uri.fromFile(f), size, modified, label));
+            }
+        }
+        final List<BackupFile> files = found;
+        Collections.sort(files, new Comparator<BackupFile>() {
+            @Override public int compare(BackupFile a, BackupFile b) {
+                int c = Long.compare(b.modified, a.modified);
+                return c != 0 ? c : a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        if (files.isEmpty()) {
+            new AlertDialog.Builder(this)
+                .setTitle("Sin backups compatibles")
+                .setMessage("No hay archivos .journal ni .json en:\n"
+                    + dir.getAbsolutePath()
+                    + "\n\nPuedes buscar en otra carpeta con el selector del sistema.")
+                .setPositiveButton("Selector del sistema", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        launchSystemPicker();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+            return;
+        }
+
+        final String[] labels = new String[files.size()];
+        for (int i = 0; i < files.size(); i++) labels[i] = files.get(i).label;
+        final boolean[] checked = new boolean[files.size()];
+        new AlertDialog.Builder(this)
+            .setTitle("Backups en Descargas (.journal / .json)")
+            .setMultiChoiceItems(labels, checked, new DialogInterface.OnMultiChoiceClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which, boolean isChecked) {
+                    checked[which] = isChecked;
+                }
+            })
+            .setPositiveButton("Cargar", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    List<Uri> selected = new ArrayList<>();
+                    for (int i = 0; i < files.size(); i++) {
+                        if (checked[i]) selected.add(files.get(i).uri);
+                    }
+                    if (selected.isEmpty()) {
+                        Toast.makeText(MainActivity.this,
+                            "Selecciona al menos un backup", Toast.LENGTH_SHORT).show();
+                    } else {
+                        loadBackupUris(selected);
+                    }
+                }
+            })
+            .setNeutralButton("Otro archivo...", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    launchSystemPicker();
+                }
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private void launchSystemPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+            "application/json", "application/octet-stream"
+        });
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        if (Build.VERSION.SDK_INT < 30) {
+            try {
+                Uri downloads = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:" + Environment.DIRECTORY_DOWNLOADS);
+                intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, downloads);
+            } catch (Exception ignored) {
+            }
+        }
         try {
-            startActivityForResult(intent, REQ_OPEN);
+            startActivityForResult(intent, REQ_SYSTEM_PICKER);
         } catch (Exception e) {
             Toast.makeText(this, "No se pudo abrir el selector de archivos: " + e,
                 Toast.LENGTH_LONG).show();
         }
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_OPEN || resultCode != RESULT_OK || data == null) return;
-        final List<Uri> uris = new ArrayList<>();
-        ClipData clip = data.getClipData();
-        if (clip != null) {
-            for (int i = 0; i < clip.getItemCount(); i++) {
-                Uri u = clip.getItemAt(i).getUri();
-                if (u != null) uris.add(u);
-            }
-        } else if (data.getData() != null) {
-            uris.add(data.getData());
-        }
-        if (uris.isEmpty()) return;
-
-        for (Uri u : uris) {
-            try {
-                getContentResolver().takePersistableUriPermission(
-                    u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (Exception ignored) {
-            }
-        }
-
+    private void loadBackupUris(final List<Uri> uris) {
+        if (uris == null || uris.isEmpty()) return;
         openBtn.setEnabled(false);
         statusText.setText("Cargando backups...");
         executor.execute(new Runnable() {
@@ -427,6 +566,38 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void loadUriList(List<Uri> uris) {
+        if (uris == null || uris.isEmpty()) return;
+        for (Uri u : uris) {
+            if (u == null) continue;
+            if ("content".equals(u.getScheme())) {
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                        u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        loadBackupUris(uris);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_SYSTEM_PICKER || resultCode != RESULT_OK || data == null) return;
+        final List<Uri> selected = new ArrayList<>();
+        ClipData clip = data.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null) selected.add(u);
+            }
+        } else if (data.getData() != null) {
+            selected.add(data.getData());
+        }
+        loadUriList(selected);
+    }
+
     private void openNfcSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
@@ -441,6 +612,15 @@ public class MainActivity extends Activity {
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         CardEmulator.setListener(hceListener);
         refreshUi();
+        if (waitingForStoragePermission) {
+            waitingForStoragePermission = false;
+            if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+                showBackupPicker();
+            } else {
+                Toast.makeText(this, "Permiso de acceso a archivos no concedido",
+                    Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     @Override

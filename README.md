@@ -35,8 +35,11 @@ adb install -r build/creature-emitter.apk
 
 1. En Creature Journal: pestaña **Player** → **Journal Backup** → **Export**.
 2. Copia los archivos `.journal` al móvil emisor (o ábrelos directamente desde donde estén).
-3. En Creature Card Emitter pulsa **Abrir backups** y selecciona uno o varios archivos.
-   - Se recuerdan los URIs con permiso persistente y se recargan al abrir la app.
+3. En Creature Card Emitter pulsa **Abrir backups**.
+   - En Android 11+ la primera vez pedirá **acceso a todos los archivos** (ajuste especial de Android) y abrirá la pantalla correspondiente. Es necesario porque Android no permite al selector del sistema abrir directamente `Download` y filtrar por extensión a la vez.
+   - Después la app lee directamente `Download` y muestra su propia lista con selección múltiple, **filtrando solo `.journal` y `.json`**. El botón **Otro archivo...** abre el selector del sistema por si el backup está en otra carpeta.
+   - Se recuerdan los backups elegidos; si un archivo no es un journal v6 válido, la app lo rechaza al cargarlo.
+   - La app **no tiene permiso de Internet**; el acceso a archivos se usa solo para leer los backups.
 
 ### Exponer una criatura por NFC
 
@@ -73,6 +76,7 @@ Reglas de fusión:
 ## Limitaciones y avisos
 
 - **No usa Internet** ni pide permisos de red; todo es local.
+- En Android 11+ usa el permiso especial `MANAGE_EXTERNAL_STORAGE` únicamente para listar y leer `Download` y filtrar `.journal`/`.json`. Es una app pensada para instalación directa/GitHub, no para Google Play (que restringe ese permiso).
 - La emulación HCE implementa un **NDEF Type 4 Tag** mínimo (solo lectura) con AIDs `D2760000850101` y `D2760000850100` y un único registro externo `mysteryhack.com:cc1` de 858 bytes.
 - Los backups contienen **secret** de las tarjetas y la **clave de jugador**; trátalos como archivos sensibles.
 - Importar un backup en Creature Journal **reemplaza todo el journal** (criaturas y jugador). Haz copia antes.
