@@ -17,6 +17,9 @@ import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -24,7 +27,52 @@ import java.util.concurrent.Executors;
 public final class ChameleonUsbController {
     public interface Listener {
         void onChameleonSuccess(int slot, String creatureName);
+        void onChameleonSlots(List<SlotInfo> slots);
         void onChameleonError(String message);
+    }
+
+    public static final class SlotInfo {
+        public final int slot;
+        public final String hfNick;
+        public final String lfNick;
+        public final int hfType;
+        public final int lfType;
+        public final boolean hfEnabled;
+        public final boolean lfEnabled;
+        public final boolean active;
+
+        SlotInfo(int slot, String hfNick, String lfNick, int hfType, int lfType,
+                 boolean hfEnabled, boolean lfEnabled, boolean active) {
+            this.slot = slot;
+            this.hfNick = hfNick;
+            this.lfNick = lfNick;
+            this.hfType = hfType;
+            this.lfType = lfType;
+            this.hfEnabled = hfEnabled;
+            this.lfEnabled = lfEnabled;
+            this.active = active;
+        }
+
+        public boolean hasHfContent() {
+            return hfType != 0 || (hfNick != null && !hfNick.isEmpty());
+        }
+
+        public String label() {
+            String hf;
+            if (hfType == 0 && (hfNick == null || hfNick.isEmpty())) {
+                hf = "HF vacío";
+            } else {
+                String typeName = tagTypeName(hfType);
+                hf = "HF: " + (hfNick == null || hfNick.isEmpty() ? typeName : hfNick + " (" + typeName + ")");
+            }
+            if (!hfEnabled && hfType != 0) hf += " [desactivado]";
+            String lf = "";
+            if (lfType != 0 || (lfNick != null && !lfNick.isEmpty())) {
+                String typeName = tagTypeName(lfType);
+                lf = " · LF: " + (lfNick == null || lfNick.isEmpty() ? typeName : lfNick + " (" + typeName + ")");
+            }
+            return "Slot " + slot + (active ? " (activo)" : "") + " · " + hf + lf;
+        }
     }
 
     private static final String TAG = "CreatureEmitterUsb";
@@ -39,6 +87,9 @@ public final class ChameleonUsbController {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private BroadcastReceiver receiver;
     private boolean receiverRegistered = false;
+    private int pendingAction = 0; // 1 = upload, 2 = list slots
+    private CreatureEntry pendingEntry;
+    private int pendingSlot;
 
     public ChameleonUsbController(Activity activity, Listener listener) {
         this.activity = activity;
@@ -66,11 +117,28 @@ public final class ChameleonUsbController {
             + " pid=" + Integer.toHexString(device.getProductId()));
         if (!usbManager.hasPermission(device)) {
             Log.i(TAG, "Requesting USB permission");
-            requestPermission(device, entry, slot);
+            requestPermission(device, 1, entry, slot);
             return;
         }
         Log.i(TAG, "USB permission already granted");
         startUpload(device, entry, slot);
+    }
+
+    public void listSlots() {
+        if (usbManager == null) {
+            fail("USB host no disponible");
+            return;
+        }
+        UsbDevice device = findChameleon();
+        if (device == null) {
+            fail("ChameleonUltra no encontrado. Conéctalo por USB-C OTG.");
+            return;
+        }
+        if (!usbManager.hasPermission(device)) {
+            requestPermission(device, 2, null, 0);
+            return;
+        }
+        startListSlots(device);
     }
 
     private UsbDevice findChameleon() {
@@ -80,9 +148,12 @@ public final class ChameleonUsbController {
         return null;
     }
 
-    private void requestPermission(final UsbDevice device, final CreatureEntry entry,
-                                   final int slot) {
+    private void requestPermission(final UsbDevice device, final int action,
+                                   final CreatureEntry entry, final int slot) {
         unregisterReceiver();
+        pendingAction = action;
+        pendingEntry = entry;
+        pendingSlot = slot;
         receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
@@ -90,8 +161,18 @@ public final class ChameleonUsbController {
                     UsbManager.EXTRA_PERMISSION_GRANTED, false);
                 Log.i(TAG, "USB permission result granted=" + granted);
                 unregisterReceiver();
-                if (granted) startUpload(device, entry, slot);
-                else fail("Permiso USB denegado");
+                int act = pendingAction;
+                CreatureEntry ent = pendingEntry;
+                int sl = pendingSlot;
+                pendingAction = 0;
+                pendingEntry = null;
+                if (!granted) {
+                    fail("Permiso USB denegado");
+                } else if (act == 2) {
+                    startListSlots(device);
+                } else {
+                    startUpload(device, ent, sl);
+                }
             }
         };
         IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
@@ -154,14 +235,25 @@ public final class ChameleonUsbController {
         });
     }
 
-    private void uploadBlocking(UsbDevice device, byte[] dump, int slot, String name)
-            throws Exception {
-        if (slot < 1 || slot > 8) throw new Exception("Slot inválido");
+    private static final class Session {
+        UsbDeviceConnection conn;
+        UsbEndpoint out;
+        UsbEndpoint in;
+        UsbInterface dataIntf;
+        UsbInterface commIntf;
+    }
+
+    private Session openSession(UsbDevice device) throws Exception {
         UsbInterface dataInterface = null;
         UsbEndpoint outEp = null;
         UsbEndpoint inEp = null;
+        UsbInterface commInterface = null;
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             UsbInterface intf = device.getInterface(i);
+            if (intf.getInterfaceClass() == UsbConstants.USB_CLASS_COMM
+                && commInterface == null) {
+                commInterface = intf;
+            }
             UsbEndpoint o = null;
             UsbEndpoint in = null;
             for (int j = 0; j < intf.getEndpointCount(); j++) {
@@ -174,67 +266,201 @@ public final class ChameleonUsbController {
                 dataInterface = intf;
                 outEp = o;
                 inEp = in;
-                break;
             }
         }
         if (dataInterface == null || outEp == null || inEp == null) {
             throw new Exception("No se encontraron endpoints CDC bulk");
         }
-        Log.i(TAG, "Using interface=" + dataInterface.getId()
+        Log.i(TAG, "Using data iface=" + dataInterface.getId()
+            + " comm iface=" + (commInterface != null ? commInterface.getId() : -1)
             + " out=" + Integer.toHexString(outEp.getAddress())
             + " in=" + Integer.toHexString(inEp.getAddress()));
         UsbDeviceConnection conn = usbManager.openDevice(device);
         if (conn == null) throw new Exception("No se pudo abrir el dispositivo USB");
+        Session session = new Session();
+        session.conn = conn;
+        session.out = outEp;
+        session.in = inEp;
+        session.dataIntf = dataInterface;
+        session.commIntf = commInterface;
         try {
-            // CDC ACM line coding (115200 8N1) and DTR/RTS.
+            if (commInterface != null) {
+                boolean claimedComm = conn.claimInterface(commInterface, true);
+                Log.i(TAG, "Claimed comm interface=" + claimedComm);
+            }
+            int iface = commInterface != null ? commInterface.getId() : 0;
             byte[] lineCoding = new byte[] { 0x00, (byte) 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08 };
-            int r1 = conn.controlTransfer(0x21, 0x20, 0x0000, 0x0000, lineCoding, 7, 1000);
-            int r2 = conn.controlTransfer(0x21, 0x22, 0x0003, 0x0000, null, 0, 1000);
+            int r1 = conn.controlTransfer(0x21, 0x20, 0x0000, iface, lineCoding, 7, 1000);
+            int r2 = conn.controlTransfer(0x21, 0x22, 0x0003, iface, null, 0, 1000);
             Log.i(TAG, "CDC control transfers: lineCoding=" + r1 + " dtr=" + r2);
             if (!conn.claimInterface(dataInterface, true)) {
                 throw new Exception("No se pudo reclamar la interfaz CDC");
             }
-            Log.i(TAG, "Claimed interface; starting protocol");
-            try {
-                sendCommand(conn, outEp, inEp, 1000, null); // GET_APP_VERSION handshake
-                sendCommand(conn, outEp, inEp, 1001, new byte[] { 0 }); // tag emulator mode
-                byte[] slotType = new byte[] {
-                    (byte) (slot - 1), 0x04, 0x4E // NTAG_216 = 1102
-                };
-                sendCommand(conn, outEp, inEp, 1004, slotType); // SET_SLOT_TAG_TYPE
-                sendCommand(conn, outEp, inEp, 1005, slotType); // SET_SLOT_DATA_DEFAULT
-                sendCommand(conn, outEp, inEp, 1006, new byte[] {
-                    (byte) (slot - 1), 2, 1
-                }); // enable HF
-                sendCommand(conn, outEp, inEp, 1003, new byte[] {
-                    (byte) (slot - 1)
-                }); // active slot
-                int totalPages = dump.length / 4;
-                for (int page = 0; page < totalPages; page += 16) {
-                    int count = Math.min(16, totalPages - page);
-                    byte[] data = new byte[2 + count * 4];
-                    data[0] = (byte) page;
-                    data[1] = (byte) count;
-                    System.arraycopy(dump, page * 4, data, 2, count * 4);
-                    sendCommand(conn, outEp, inEp, 4022, data); // WRITE_EMU_PAGE_DATA
-                }
-                byte[] nick = name.getBytes(StandardCharsets.UTF_8);
-                int nickLen = Math.min(32, nick.length);
-                byte[] nickData = new byte[2 + nickLen];
-                nickData[0] = (byte) (slot - 1);
-                nickData[1] = 2;
-                System.arraycopy(nick, 0, nickData, 2, nickLen);
-                try {
-                    sendCommand(conn, outEp, inEp, 1007, nickData); // SET_SLOT_TAG_NICK
-                } catch (Exception ignored) {
-                }
-                sendCommand(conn, outEp, inEp, 1009, null); // SLOT_DATA_CONFIG_SAVE
-                Log.i(TAG, "Upload protocol finished slot=" + slot + " name=" + name);
-            } finally {
-                try { conn.releaseInterface(dataInterface); } catch (Exception ignored) {}
+            Log.i(TAG, "Claimed data interface; starting protocol");
+            return session;
+        } catch (Exception e) {
+            closeSession(session);
+            throw e;
+        }
+    }
+
+    private void closeSession(Session s) {
+        if (s == null) return;
+        try { if (s.dataIntf != null) s.conn.releaseInterface(s.dataIntf); } catch (Exception ignored) {}
+        try { if (s.commIntf != null) s.conn.releaseInterface(s.commIntf); } catch (Exception ignored) {}
+        try { s.conn.close(); } catch (Exception ignored) {}
+    }
+
+    private void uploadBlocking(UsbDevice device, byte[] dump, int slot, String name)
+            throws Exception {
+        if (slot < 1 || slot > 8) throw new Exception("Slot inválido");
+        Session ses = openSession(device);
+        try {
+            UsbDeviceConnection conn = ses.conn;
+            UsbEndpoint outEp = ses.out;
+            UsbEndpoint inEp = ses.in;
+            sendCommand(conn, outEp, inEp, 1000, null); // GET_APP_VERSION handshake
+            sendCommand(conn, outEp, inEp, 1001, new byte[] { 0 }); // tag emulator mode
+            byte[] slotType = new byte[] { (byte) (slot - 1), 0x04, 0x4E }; // NTAG_216
+            sendCommand(conn, outEp, inEp, 1004, slotType); // SET_SLOT_TAG_TYPE
+            sendCommand(conn, outEp, inEp, 1005, slotType); // SET_SLOT_DATA_DEFAULT
+            sendCommand(conn, outEp, inEp, 1006, new byte[] { (byte) (slot - 1), 2, 1 });
+            sendCommand(conn, outEp, inEp, 1003, new byte[] { (byte) (slot - 1) });
+            int totalPages = dump.length / 4;
+            for (int page = 0; page < totalPages; page += 16) {
+                int count = Math.min(16, totalPages - page);
+                byte[] data = new byte[2 + count * 4];
+                data[0] = (byte) page;
+                data[1] = (byte) count;
+                System.arraycopy(dump, page * 4, data, 2, count * 4);
+                sendCommand(conn, outEp, inEp, 4022, data);
             }
+            byte[] nick = name.getBytes(StandardCharsets.UTF_8);
+            int nickLen = Math.min(32, nick.length);
+            byte[] nickData = new byte[2 + nickLen];
+            nickData[0] = (byte) (slot - 1);
+            nickData[1] = 2;
+            System.arraycopy(nick, 0, nickData, 2, nickLen);
+            try { sendCommand(conn, outEp, inEp, 1007, nickData); } catch (Exception ignored) {}
+            sendCommand(conn, outEp, inEp, 1009, null); // SLOT_DATA_CONFIG_SAVE
+            Log.i(TAG, "Upload protocol finished slot=" + slot + " name=" + name);
         } finally {
-            try { conn.close(); } catch (Exception ignored) {}
+            closeSession(ses);
+        }
+    }
+
+    private void startListSlots(final UsbDevice device) {
+        Log.i(TAG, "Listing Chameleon slots");
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    final List<SlotInfo> slots = readSlotsBlocking(device);
+                    activity.runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                listener.onChameleonSlots(slots);
+                            }
+                        }
+                    });
+                } catch (final Exception e) {
+                    Log.e(TAG, "listSlots failed", e);
+                    activity.runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                listener.onChameleonError("Error leyendo slots: " + err(e));
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private List<SlotInfo> readSlotsBlocking(UsbDevice device) throws Exception {
+        Session ses = openSession(device);
+        try {
+            int[] hfTypes = new int[8];
+            int[] lfTypes = new int[8];
+            boolean[] hfEnabled = new boolean[8];
+            boolean[] lfEnabled = new boolean[8];
+            String[] hfNicks = new String[8];
+            String[] lfNicks = new String[8];
+            for (int i = 0; i < 8; i++) { hfNicks[i] = ""; lfNicks[i] = ""; }
+            byte[] info = sendCommand(ses.conn, ses.out, ses.in, 1019, null);
+            for (int i = 0; i < 8 && i * 4 + 3 < info.length; i++) {
+                hfTypes[i] = ((info[i * 4] & 0xFF) << 8) | (info[i * 4 + 1] & 0xFF);
+                lfTypes[i] = ((info[i * 4 + 2] & 0xFF) << 8) | (info[i * 4 + 3] & 0xFF);
+            }
+            try {
+                byte[] en = sendCommand(ses.conn, ses.out, ses.in, 1023, null);
+                for (int i = 0; i < 8 && i * 2 + 1 < en.length; i++) {
+                    hfEnabled[i] = (en[i * 2] & 0xFF) != 0;
+                    lfEnabled[i] = (en[i * 2 + 1] & 0xFF) != 0;
+                }
+            } catch (Exception ignored) {
+            }
+            int active = -1;
+            try {
+                byte[] act = sendCommand(ses.conn, ses.out, ses.in, 1018, null);
+                if (act.length > 0) active = act[0] & 0xFF;
+            } catch (Exception ignored) {
+            }
+            try {
+                byte[] nicks = sendCommand(ses.conn, ses.out, ses.in, 1038, new byte[0]);
+                int pos = 0;
+                for (int i = 0; i < 8 && pos < nicks.length; i++) {
+                    int hlen = nicks[pos++] & 0xFF;
+                    if (pos + hlen > nicks.length) break;
+                    hfNicks[i] = new String(nicks, pos, hlen, StandardCharsets.UTF_8);
+                    pos += hlen;
+                    if (pos >= nicks.length) break;
+                    int llen = nicks[pos++] & 0xFF;
+                    if (pos + llen > nicks.length) break;
+                    lfNicks[i] = new String(nicks, pos, llen, StandardCharsets.UTF_8);
+                    pos += llen;
+                }
+            } catch (Exception ignored) {
+            }
+            List<SlotInfo> result = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                result.add(new SlotInfo(i + 1, hfNicks[i], lfNicks[i], hfTypes[i], lfTypes[i],
+                    hfEnabled[i], lfEnabled[i], i == active));
+            }
+            return result;
+        } finally {
+            closeSession(ses);
+        }
+    }
+
+    private static String tagTypeName(int type) {
+        switch (type) {
+            case 0: return "vacío";
+            case 1100: return "NTAG213";
+            case 1101: return "NTAG215";
+            case 1102: return "NTAG216";
+            case 1103: return "MF0ICU1";
+            case 1104: return "MF0ICU2";
+            case 1105: return "MF0UL11";
+            case 1106: return "MF0UL21";
+            case 1107: return "NTAG210";
+            case 1108: return "NTAG212";
+            case 1000: return "MIFARE Mini";
+            case 1001: return "MIFARE 1K";
+            case 1002: return "MIFARE 2K";
+            case 1003: return "MIFARE 4K";
+            case 100: return "EM410X";
+            case 150: return "PAC";
+            case 170: return "Viking";
+            case 180: return "Jablotron";
+            case 200: return "HIDProx";
+            case 201: return "ioProx";
+            case 202: return "Pyramid";
+            case 203: return "Paradox";
+            case 300: return "Indala";
+            case 310: return "IDTECK";
+            case 3000: return "HF14A_4";
+            case 3001: return "SEOS";
+            default: return "tipo " + type;
         }
     }
 
@@ -242,6 +468,7 @@ public final class ChameleonUsbController {
                                int cmd, byte[] data) throws Exception {
         if (data == null) data = new byte[0];
         byte[] frame = buildFrame(cmd, data);
+        Log.i(TAG, "Sending cmd=" + cmd + " dataLen=" + data.length);
         int offset = 0;
         while (offset < frame.length) {
             int n = conn.bulkTransfer(outEp, frame, offset, frame.length - offset, 2000);
@@ -253,7 +480,7 @@ public final class ChameleonUsbController {
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline) {
             int n = conn.bulkTransfer(inEp, chunk, chunk.length, 1000);
-            if (n > 0) buffer.write(chunk, 0, n);
+            if (n > 0) { buffer.write(chunk, 0, n); Log.d(TAG, "Read chunk=" + n); } else { Log.d(TAG, "bulk read timed out n=" + n); }
             byte[] b = buffer.toByteArray();
             if (b.length >= 10 && b[0] == 0x11 && lrc(b, 0, 1) == (b[1] & 0xFF)
                 && b.length >= 9 && lrc(b, 0, 8) == (b[8] & 0xFF)) {

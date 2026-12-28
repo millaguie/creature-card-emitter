@@ -22,6 +22,7 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -101,6 +102,10 @@ public class CardsActivity extends Activity {
                         + " como NTAG216.\n\nAcerca el Chameleon al badge en Read Card.")
                     .setPositiveButton("OK", null)
                     .show();
+            }
+
+            @Override public void onChameleonSlots(List<ChameleonUsbController.SlotInfo> slots) {
+                showChameleonSlots(slots);
             }
 
             @Override public void onChameleonError(String message) {
@@ -226,20 +231,41 @@ public class CardsActivity extends Activity {
     }
 
     private void chooseChameleonSlot() {
-        final CreatureEntry selected = state.getSelectedCreature();
-        if (selected == null) {
+        if (state.getSelectedCreature() == null) {
             Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] labels = new String[] {
-            "Slot 1", "Slot 2", "Slot 3", "Slot 4",
-            "Slot 5", "Slot 6", "Slot 7", "Slot 8"
-        };
+        Toast.makeText(this, "Leyendo slots del Chameleon...", Toast.LENGTH_SHORT).show();
+        if (chameleonUsb != null) chameleonUsb.listSlots();
+    }
+
+    private void showChameleonSlots(final List<ChameleonUsbController.SlotInfo> slots) {
+        final CreatureEntry selected = state.getSelectedCreature();
+        if (selected == null) return;
+        String[] labels = new String[slots.size()];
+        for (int i = 0; i < slots.size(); i++) labels[i] = slots.get(i).label();
         new AlertDialog.Builder(this)
-            .setTitle("Elige el slot del Chameleon (se reemplazará)")
+            .setTitle("Elige slot del Chameleon")
             .setItems(labels, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
-                    if (chameleonUsb != null) chameleonUsb.upload(selected, which + 1);
+                    final ChameleonUsbController.SlotInfo slot = slots.get(which);
+                    if (slot.hasHfContent()) {
+                        new AlertDialog.Builder(CardsActivity.this)
+                            .setTitle("Reemplazar slot " + slot.slot + "?")
+                            .setMessage(slot.label() + "\n\nSe reemplazará su contenido por «"
+                                + selected.displayName() + "» como NTAG216.")
+                            .setPositiveButton("Reemplazar", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    if (chameleonUsb != null) {
+                                        chameleonUsb.upload(selected, slot.slot);
+                                    }
+                                }
+                            })
+                            .setNegativeButton("Cancelar", null)
+                            .show();
+                    } else if (chameleonUsb != null) {
+                        chameleonUsb.upload(selected, slot.slot);
+                    }
                 }
             })
             .setNegativeButton("Cancelar", null)
