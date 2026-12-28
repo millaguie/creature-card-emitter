@@ -1,95 +1,70 @@
-# Creature Card Emitter
+# Creature Emitter
 
-App Android nativa (Java, sin dependencias externas) para:
+Android app for Creature Cards. It reads `.journal` backups, manages a local card vault, scans real NTAG216 cards, verifies signatures and emits cards over NFC.
 
-1. Leer uno o varios backups `.journal` exportados desde **Creature Journal**.
-2. Elegir una criatura y **exponerla por NFC** como una tarjeta Creature Card (NDEF externo `mysteryhack.com:cc1`, 858 bytes) mediante HCE / NFC Forum Type 4 Tag.
-3. Recorrer **todas las criaturas una a una** en modo cola, avanzando automáticamente cuando el móvil lector termina de leer y se separa.
-4. Crear un **backup remix**: fusiona las criaturas de todos los backups cargados, elige una de las identidades de jugador disponibles (o un jugador nuevo) y, opcionalmente, marca las criaturas nuevas para esa identidad como `pending` / out-of-sync para que se sincronicen al importar el remix.
+## Features
 
-## Compilar
+- Read one or more Creature Journal `.journal` backups from `Download`.
+- Store cards and player identities in a local SQLite database.
+- Scan physical NTAG216 cards and keep the full 888-byte user memory, including the 48-byte signature.
+- Verify the signature with ECDSA P-192 / SHA-256 and the official MysteryHack public key.
+- Show `FIRMA VÁLIDA`, `FIRMA INVÁLIDA` or `SIN FIRMA`.
+- Emit the selected card from the phone as an NDEF Type 4 tag over NFC.
+- Emit all cards one by one in queue mode.
+- Write a full copy (888 bytes) to a blank NTAG216 card.
+- Create a remix backup from several backups with one chosen player identity.
+- Rename saved identities.
+- Edit a creature and save it as a new unsigned card.
+- Send or receive a backup over NFC between two Creature Emitter phones.
+- Configure up to 3 quick actions on the Home screen (default: scan an NFC card).
 
-Requisitos:
+## Screens
 
-- JDK 17 o superior (`javac`, `keytool`).
-- Android SDK con `platforms;android-35` y `build-tools;35.0.0`.
-  - Por ejemplo: `sdkmanager "platforms;android-35" "build-tools;35.0.0"`
-- `ANDROID_HOME` apuntando al SDK (por defecto se usa `$HOME/android-sdk`).
+- **Inicio** — summary and shortcuts to the four main sections.
+- **Emitir por NFC** — pick a card, search/filter cards, and send it to another phone.
+- **Almacén local** — local database, import from loaded backups, edit/save as new.
+- **Tarjetas físicas** — scan a real card or duplicate to NTAG216.
+- **Backups y transferencia** — open backups, create remixes, send/receive backups over NFC.
+
+The current UI text is Spanish. English/Spanish selection from the Android locale is still pending.
+
+## NFC compatibility
+
+| Reader | Phone HCE Type 4 | NTAG216 card | ChameleonUltra NTAG216 |
+|---|---:|---:|---:|
+| Android Creature Journal | Yes | Yes | Yes |
+| Badge (PN532) | **No** | Yes | Yes |
+
+The badge firmware uses `readNTAG216()` (Type 2 pages). It cannot read Android HCE Type 4 tags. A signed card emitted by the phone works phone-to-phone and is accepted as verified by Creature Journal. Backup cards have no signature, so another phone shows them as unverified unless "Scan unverified cards" is enabled or the 10-tap bypass is used. The badge ignores signatures.
+
+## Build
+
+Needs JDK 17+ and Android SDK platform 35 with build-tools 35.0.0.
 
 ```sh
-chmod +x build.sh
+export ANDROID_HOME=$HOME/android-sdk
 ./build.sh
 ```
 
-El APK queda en `build/creature-emitter.apk`.
+The APK is written to `build/creature-emitter.apk`.
 
-Instalar:
+## Install
 
 ```sh
 adb install -r build/creature-emitter.apk
 ```
 
-## Uso
+## Storage and permissions
 
-### Cargar backups
+- Cards and identities are stored in the app-private SQLite database `creature_emitter.db`.
+- Older `local_store.json` and `identities.json` files are migrated automatically.
+- The app has **no Internet permission**.
+- Android 11+ asks for "All files access" only to list and read `.journal` / `.json` files in `Download`. The system file picker can be used for other folders.
+- Backups can contain card secrets and player keys. Treat them as sensitive files.
 
-1. En Creature Journal: pestaña **Player** → **Journal Backup** → **Export**.
-2. Copia los archivos `.journal` al móvil emisor (o ábrelos directamente desde donde estén).
-3. En Creature Card Emitter pulsa **Abrir backups**.
-   - En Android 11+ la primera vez pedirá **acceso a todos los archivos** (ajuste especial de Android) y abrirá la pantalla correspondiente. Es necesario porque Android no permite al selector del sistema abrir directamente `Download` y filtrar por extensión a la vez.
-   - Después la app lee directamente `Download` y muestra su propia lista con selección múltiple, **filtrando solo `.journal` y `.json`**. El botón **Otro archivo...** abre el selector del sistema por si el backup está en otra carpeta.
-   - Se recuerdan los backups elegidos; si un archivo no es un journal v6 válido, la app lo rechaza al cargarlo.
-   - La app **no tiene permiso de Internet**; el acceso a archivos se usa solo para leer los backups.
+## Notes
 
-### Exponer una criatura por NFC
-
-1. Activa NFC en el móvil emisor y mantén la pantalla encendida.
-2. Haz **tap en una criatura de la lista**: se selecciona y pasa inmediatamente a emitirse por NFC (verás el aviso “Emitiendo por NFC” y el estado verde en el panel superior). También puedes usar **Anterior** / **Siguiente**.
-3. Acerca el otro móvil (con Creature Journal abierto en modo escaneo) a la parte trasera del emisor.
-4. La tarjeta expuesta es el payload de 858 bytes guardado en el backup.
-
-### Almacén local
-
-La app tiene un almacén local persistente en su almacenamiento privado (`local_store.json`), independiente de que los archivos de backup sigan existiendo o estén disponibles:
-
-- **Importar al almacén**: guarda la criatura seleccionada (una a una).
-- **Importar todas**: importa en batch todas las criaturas cargadas actualmente.
-- **Ver solo almacén local (N)**: filtra la lista para mostrar exclusivamente las criaturas guardadas en el almacén local.
-- Las criaturas importadas aparecen marcadas con `· LOCAL` en la lista y `EN ALMACÉN LOCAL` en el panel de la criatura.
-- El almacén local también se incluye al generar un **backup remix**.
-
-**Importante:** el backup de Creature Journal guarda la tarjeta con la **firma a cero** (solo conserva `secret` y resto de datos). Por tanto, la app lectora mostrará la tarjeta como *unverified* / “Signature Verification Failed” salvo que tenga activada la opción **Scan unverified cards** o se confirmen los 10 toques. El `secret` sí viaja en el payload y sirve para sincronizar si el lector lo importa/escanea con esa advertencia permitida.
-
-**Compatibilidad con el badge:** la emulación HCE del móvil es un **NDEF Type 4 Tag sobre ISO-DEP** (AID `D2760000850101`). El firmware del badge PN532 llama a `readNTAG216()` y espera una **NTAG216 física Type 2** (lectura de páginas 4–225), por lo que **no puede leer la emulación HCE del móvil**. Para el badge hay que grabar el payload en una NTAG216 física o meter el `.CRE` en su flash; el badge sí ignora la firma.
-
-### Modo todas
-
-Activa **Modo todas: avanzar automáticamente tras cada lectura**. Cuando el lector completa la lectura del NDEF y se separa (`onDeactivated`), el emisor pasa a la siguiente criatura de la lista ordenada. También puedes avanzar manualmente con **Anterior/Siguiente**.
-
-### Backup remix
-
-1. Pulsa **Backup remix**.
-2. Elige la identidad del jugador que se conservará en el remix (o “Sin identidad / jugador nuevo”).
-3. Marca o desmarca:
-   - **Marcar como out-of-sync (pending) las criaturas nuevas para esta identidad**
-     - Marcado: las criaturas que no estaban en los backups de la identidad elegida se guardan con un descubrimiento `sync: "pending"` y timestamp actual; al importar el remix en Creature Journal y pulsar Sync, la app intentará enviarlas al servidor.
-     - Desmarcado: no se envían; se conservan como `counted`/no pendientes.
-4. Guarda el `.journal` generado.
-
-Reglas de fusión:
-
-- Las criaturas se fusionan por ID (`creatureIdHex`).
-- Se prefiere la tarjeta con `secret` no vacío y `verified: true`; si hay empate, la del backup de la identidad elegida.
-- Se unen colecciones, notas y descubrimientos por evento.
-- El bloque `player` es el de la identidad elegida (o `{}` para jugador nuevo).
-- Los `settings` salen del backup de la identidad elegida (o del primer backup).
-- Se recalcula `found` de cada colección.
-
-## Limitaciones y avisos
-
-- **No usa Internet** ni pide permisos de red; todo es local.
-- En Android 11+ usa el permiso especial `MANAGE_EXTERNAL_STORAGE` únicamente para listar y leer `Download` y filtrar `.journal`/`.json`. Es una app pensada para instalación directa/GitHub, no para Google Play (que restringe ese permiso).
-- La emulación HCE implementa un **NDEF Type 4 Tag** mínimo (solo lectura) con AIDs `D2760000850101` y `D2760000850100` y un único registro externo `mysteryhack.com:cc1` de 858 bytes.
-- Los backups contienen **secret** de las tarjetas y la **clave de jugador**; trátalos como archivos sensibles.
-- Importar un backup en Creature Journal **reemplaza todo el journal** (criaturas y jugador). Haz copia antes.
-- Las criaturas reconstruidas solo desde la API pública no tienen `secret` real y el servidor rechazará su sincronización.
+- Exported backup cards have the signature bytes set to zero; scanned cards keep them.
+- A new card created with "Editar y guardar como nueva" is saved unsigned.
+- Importing a backup in Creature Journal replaces the whole journal.
+- `TODO.md` lists pending work: English/Spanish localization, ChameleonUltra USB OTG and BLE integration, and fixes from the adversarial review.
