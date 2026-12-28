@@ -99,7 +99,7 @@ public final class AppState {
             Uri uri = Uri.parse(uriString);
             String name = displayName(cr, uri);
             try (InputStream in = cr.openInputStream(uri)) {
-                if (in == null) throw new Exception("no se pudo abrir el archivo");
+                if (in == null) throw new Exception(I18n.s("no se pudo abrir el archivo"));
                 String text = new String(readAll(in), StandardCharsets.UTF_8);
                 parsed.add(LoadedBackup.parse(uriString, name, text));
             } catch (Exception e) {
@@ -170,7 +170,7 @@ public final class AppState {
             String key = localIt.next();
             String id = key.trim().toUpperCase(Locale.ROOT);
             JSONObject obj = localCreatures.optJSONObject(key);
-            CreatureEntry entry = CreatureEntry.parse(id, obj, "Almacén local");
+            CreatureEntry entry = CreatureEntry.parse(id, obj, I18n.s("Almacén local"));
             if (entry == null) continue;
             creatures.put(id, entry);
             localIds.add(id);
@@ -402,7 +402,7 @@ public final class AppState {
     public synchronized LoadedBackup addReceivedBackup(Context context, JSONObject root)
             throws Exception {
         if (root == null || root.optJSONObject("creatures") == null) {
-            throw new Exception("El backup recibido no tiene un objeto 'creatures' válido");
+            throw new Exception(I18n.s("El backup recibido no tiene un objeto 'creatures' válido"));
         }
         JSONObject creatures = root.optJSONObject("creatures");
         java.util.Iterator<String> keys = creatures.keys();
@@ -411,11 +411,11 @@ public final class AppState {
             String key = keys.next();
             JSONObject entry = creatures.optJSONObject(key);
             if (entry == null || CreatureEntry.parse(key, entry, "recibido") == null) {
-                throw new Exception("El backup recibido contiene criaturas inválidas");
+                throw new Exception(I18n.s("El backup recibido contiene criaturas inválidas"));
             }
             validCount++;
         }
-        if (validCount > 20000) throw new Exception("El backup recibido tiene demasiadas criaturas");
+        if (validCount > 20000) throw new Exception(I18n.s("El backup recibido tiene demasiadas criaturas"));
 
         String json = root.toString();
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date());
@@ -433,9 +433,9 @@ public final class AppState {
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             writeUri = context.getContentResolver().insert(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            if (writeUri == null) throw new Exception("No se pudo crear el archivo en Descargas");
+            if (writeUri == null) throw new Exception(I18n.s("No se pudo crear el archivo en Descargas"));
             try (OutputStream os = context.getContentResolver().openOutputStream(writeUri)) {
-                if (os == null) throw new Exception("No se pudo abrir el archivo de destino");
+                if (os == null) throw new Exception(I18n.s("No se pudo abrir el archivo de destino"));
                 os.write(json.getBytes(StandardCharsets.UTF_8));
                 os.flush();
             } catch (Exception e) {
@@ -495,7 +495,7 @@ public final class AppState {
                 + " local=" + localIds.size());
             notifyListeners();
         } catch (Exception e) {
-            Log.w(TAG, "No se pudo guardar la tarjeta escaneada", e);
+            Log.w(TAG, I18n.s("No se pudo guardar la tarjeta escaneada"), e);
         }
     }
 
@@ -504,7 +504,7 @@ public final class AppState {
         List<LoadedBackup> sources = new ArrayList<>(backups);
         if (localCreatures.length() > 0) {
             try {
-                sources.add(LoadedBackup.local("Almacén local",
+                sources.add(LoadedBackup.local(I18n.s("Almacén local"),
                     new JSONObject(localCreatures.toString())));
             } catch (Exception ignored) {
             }
@@ -557,7 +557,7 @@ public final class AppState {
             }
             if (dirty) saveIdentitiesLocked(context);
         } catch (Exception e) {
-            Log.w(TAG, "No se pudieron actualizar las identidades", e);
+            Log.w(TAG, I18n.s("No se pudieron actualizar las identidades"), e);
         }
     }
 
@@ -575,7 +575,7 @@ public final class AppState {
             notifyListeners();
             return true;
         } catch (Exception e) {
-            Log.w(TAG, "No se pudo renombrar la identidad", e);
+            Log.w(TAG, I18n.s("No se pudo renombrar la identidad"), e);
             return false;
         }
     }

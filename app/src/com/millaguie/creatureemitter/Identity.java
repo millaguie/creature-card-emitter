@@ -49,8 +49,8 @@ public final class Identity {
             ? (username.isEmpty() ? playerId : username) : customName;
         String who = base;
         if (!username.isEmpty() && !username.equals(base)) who = base + " [" + username + "]";
-        return who + " · ID " + playerId + " · " + backups.size() + " backup(s) · "
-            + baselineCreatureIds.size() + " criaturas";
+        return who + I18n.s(" · ID ") + playerId + " · " + backups.size() + I18n.s(" backup(s) · ")
+            + baselineCreatureIds.size() + I18n.s(" criaturas");
     }
 
     private static JSONObject deepCopy(JSONObject obj) {

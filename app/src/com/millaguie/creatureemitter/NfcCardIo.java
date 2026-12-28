@@ -15,17 +15,17 @@ public final class NfcCardIo {
     /** Reads pages 4..225 (888 bytes) from an NTAG216, including TLV, NDEF and signature. */
     public static byte[] readUserMemory(Tag tag) throws Exception {
         NfcA nfcA = NfcA.get(tag);
-        if (nfcA == null) throw new Exception("La tarjeta no soporta NfcA / NTAG216");
+        if (nfcA == null) throw new Exception(I18n.s("La tarjeta no soporta NfcA / NTAG216"));
         try {
             nfcA.connect();
             byte[] header = nfcA.transceive(new byte[] { 0x30, 0x00 });
             if (header == null || header.length < 16) {
-                throw new Exception("No se pudo leer la cabecera de la tarjeta");
+                throw new Exception(I18n.s("No se pudo leer la cabecera de la tarjeta"));
             }
             int cc2 = header[14] & 0xFF;
             if (!isNtag216Cc(header)) {
                 throw new Exception(String.format(
-                    "La tarjeta no es una NTAG216 NDEF (CC %02X%02X%02X%02X)",
+                    I18n.s("La tarjeta no es una NTAG216 NDEF (CC %02X%02X%02X%02X)"),
                     header[12] & 0xFF, header[13] & 0xFF, cc2, header[15] & 0xFF));
             }
             return readUserMemoryConnected(nfcA);
@@ -48,7 +48,7 @@ public final class NfcCardIo {
         for (int page = 4; page <= 220; page += 4) {
             byte[] resp = nfcA.transceive(new byte[] { 0x30, (byte) page });
             if (resp == null || resp.length < 16) {
-                throw new Exception("Lectura corta en página " + page);
+                throw new Exception(I18n.s("Lectura corta en página ") + page);
             }
             System.arraycopy(resp, 0, user, out, 16);
             out += 16;
@@ -62,7 +62,7 @@ public final class NfcCardIo {
             last = nfcA.transceive(new byte[] { 0x3A, (byte) 224, (byte) 225 }); // FAST_READ
         }
         if (last == null || last.length < 8) {
-            throw new Exception("Lectura corta en páginas 224-225");
+            throw new Exception(I18n.s("Lectura corta en páginas 224-225"));
         }
         System.arraycopy(last, 0, user, out, 8);
         return user;
@@ -75,19 +75,19 @@ public final class NfcCardIo {
      */
     public static void writeUserMemory(Tag tag, byte[] usermem) throws Exception {
         if (usermem == null || usermem.length != CardFormat.USERMEM_LEN) {
-            throw new Exception("Duplicado inválido (se esperaban 888 bytes)");
+            throw new Exception(I18n.s("Duplicado inválido (se esperaban 888 bytes)"));
         }
         NfcA nfcA = NfcA.get(tag);
-        if (nfcA == null) throw new Exception("La tarjeta destino no soporta NfcA / NTAG216");
+        if (nfcA == null) throw new Exception(I18n.s("La tarjeta destino no soporta NfcA / NTAG216"));
         try {
             nfcA.connect();
             byte[] header = nfcA.transceive(new byte[] { 0x30, 0x00 });
             if (header == null || header.length < 16) {
-                throw new Exception("No se pudo leer la cabecera de la tarjeta destino");
+                throw new Exception(I18n.s("No se pudo leer la cabecera de la tarjeta destino"));
             }
             if (!isNtag216Cc(header)) {
                 throw new Exception(String.format(
-                    "La tarjeta destino no es una NTAG216 NDEF (CC %02X%02X%02X%02X)",
+                    I18n.s("La tarjeta destino no es una NTAG216 NDEF (CC %02X%02X%02X%02X)"),
                     header[12] & 0xFF, header[13] & 0xFF, header[14] & 0xFF,
                     header[15] & 0xFF));
             }
@@ -110,7 +110,7 @@ public final class NfcCardIo {
             }
             byte[] verify = readUserMemoryConnected(nfcA);
             if (!Arrays.equals(verify, usermem)) {
-                throw new Exception("La verificación falló: el contenido escrito no coincide");
+                throw new Exception(I18n.s("La verificación falló: el contenido escrito no coincide"));
             }
         } finally {
             closeQuietly(nfcA);
@@ -129,14 +129,14 @@ public final class NfcCardIo {
                     Thread.sleep(8);
                     return;
                 }
-                last = new Exception("ACK inválido al escribir página " + page
-                    + (resp == null ? " (null)" : " (" + resp.length + " bytes)"));
+                last = new Exception(I18n.s("ACK inválido al escribir página ") + page
+                    + (resp == null ? I18n.s(" (null)") : " (" + resp.length + I18n.s(" bytes)")));
             } catch (Exception e) {
                 last = e;
             }
             Thread.sleep(12);
         }
-        throw (last != null ? last : new Exception("WRITE falló en página " + page));
+        throw (last != null ? last : new Exception(I18n.s("WRITE falló en página ") + page));
     }
 
     private static void closeQuietly(NfcA nfcA) {

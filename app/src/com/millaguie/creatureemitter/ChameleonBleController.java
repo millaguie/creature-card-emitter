@@ -249,12 +249,26 @@ public final class ChameleonBleController {
                 appendNotification(s, value);
             }
         };
-        if (Build.VERSION.SDK_INT >= 23) {
-            s.gatt = device.connectGatt(activity.getApplicationContext(), false, cb,
-                BluetoothDevice.TRANSPORT_LE);
-        } else {
-            s.gatt = device.connectGatt(activity.getApplicationContext(), false, cb);
+        final BluetoothGatt[] holder = new BluetoothGatt[1];
+        final CountDownLatch created = new CountDownLatch(1);
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        holder[0] = device.connectGatt(activity.getApplicationContext(), false, cb,
+                            BluetoothDevice.TRANSPORT_LE);
+                    } else {
+                        holder[0] = device.connectGatt(activity.getApplicationContext(), false, cb);
+                    }
+                } finally {
+                    created.countDown();
+                }
+            }
+        });
+        if (!created.await(3, TimeUnit.SECONDS)) {
+            throw new Exception(I18n.s("No se pudo iniciar la conexión BLE."));
         }
+        s.gatt = holder[0];
         if (s.gatt == null) throw new Exception(I18n.s("No se pudo iniciar la conexión BLE."));
         activeGatt = s.gatt;
         try {
@@ -349,11 +363,29 @@ public final class ChameleonBleController {
                 latch.countDown();
             }
         };
+        final CountDownLatch started = new CountDownLatch(1);
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    scanner.startScan(cb);
+                } catch (Exception e) {
+                    Log.w(TAG, "startScan failed", e);
+                    scanError[0] = -1;
+                    latch.countDown();
+                } finally {
+                    started.countDown();
+                }
+            }
+        });
         try {
-            scanner.startScan(cb);
+            started.await(2, TimeUnit.SECONDS);
             latch.await(12, TimeUnit.SECONDS);
         } finally {
-            try { scanner.stopScan(cb); } catch (Exception ignored) {}
+            mainHandler.post(new Runnable() {
+                @Override public void run() {
+                    try { scanner.stopScan(cb); } catch (Exception ignored) {}
+                }
+            });
         }
         if (found[0] == null) {
             if (scanError[0] != 0) {

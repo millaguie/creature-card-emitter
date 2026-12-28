@@ -49,10 +49,10 @@ public final class LoadedBackup {
     public static LoadedBackup parse(String uriString, String name, String text) throws Exception {
         JSONObject root = new JSONObject(text);
         if (root.optJSONObject("creatures") == null) {
-            throw new Exception("no contiene un objeto 'creatures' (formato journal v6)");
+            throw new Exception(I18n.s("no contiene un objeto 'creatures' (formato journal v6)"));
         }
         int version = root.optInt("version", 6);
-        if (version > 6) throw new Exception("versión de journal no soportada: " + version);
+        if (version > 6) throw new Exception(I18n.s("versión de journal no soportada: ") + version);
         return new LoadedBackup(uriString, name, root);
     }
 
