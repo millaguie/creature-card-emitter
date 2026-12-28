@@ -60,6 +60,8 @@ La app tiene un almacén local persistente en su almacenamiento privado (`local_
 
 **Importante:** el backup de Creature Journal guarda la tarjeta con la **firma a cero** (solo conserva `secret` y resto de datos). Por tanto, la app lectora mostrará la tarjeta como *unverified* / “Signature Verification Failed” salvo que tenga activada la opción **Scan unverified cards** o se confirmen los 10 toques. El `secret` sí viaja en el payload y sirve para sincronizar si el lector lo importa/escanea con esa advertencia permitida.
 
+**Compatibilidad con el badge:** la emulación HCE del móvil es un **NDEF Type 4 Tag sobre ISO-DEP** (AID `D2760000850101`). El firmware del badge PN532 llama a `readNTAG216()` y espera una **NTAG216 física Type 2** (lectura de páginas 4–225), por lo que **no puede leer la emulación HCE del móvil**. Para el badge hay que grabar el payload en una NTAG216 física o meter el `.CRE` en su flash; el badge sí ignora la firma.
+
 ### Modo todas
 
 Activa **Modo todas: avanzar automáticamente tras cada lectura**. Cuando el lector completa la lectura del NDEF y se separa (`onDeactivated`), el emisor pasa a la siguiente criatura de la lista ordenada. También puedes avanzar manualmente con **Anterior/Siguiente**.

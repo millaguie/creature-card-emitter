@@ -173,8 +173,9 @@ public class MainActivity extends Activity {
         signatureWarning.setBackgroundColor(Color.parseColor("#FFF3CD"));
         signatureWarning.setPadding(dp(8), dp(6), dp(8), dp(6));
         signatureWarning.setText("⚠ Aviso: tarjetas sin firma. La app del móvil no las importará "
-            + "como verificadas (salvo activar «Scan unverified cards» o los 10 toques); "
-            + "el badge sí las acepta.");
+            + "como verificadas (salvo activar «Scan unverified cards» o los 10 toques). "
+            + "El badge acepta el contenido grabado en una NTAG216 física, pero no lee la "
+            + "emulación HCE Type 4 del móvil.");
         signatureWarning.setVisibility(View.GONE);
         root.addView(signatureWarning);
 
