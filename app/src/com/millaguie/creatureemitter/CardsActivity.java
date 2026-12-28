@@ -290,8 +290,8 @@ public class CardsActivity extends Activity {
             }
             BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
             BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
-            if (adapter == null || !adapter.isEnabled()) {
-                Toast.makeText(this, I18n.s("Activa Bluetooth para usar el Chameleon"),
+            if (adapter == null) {
+                Toast.makeText(this, I18n.s("Este dispositivo no tiene Bluetooth LE"),
                     Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -314,6 +314,11 @@ public class CardsActivity extends Activity {
             if (!missing.isEmpty()) {
                 pendingBleAction = 1;
                 requestPermissions(missing.toArray(new String[0]), REQ_BLE);
+                return;
+            }
+            if (!adapter.isEnabled()) {
+                Toast.makeText(this, I18n.s("Activa Bluetooth para usar el Chameleon"),
+                    Toast.LENGTH_SHORT).show();
                 return;
             }
             Toast.makeText(this, I18n.s("Leyendo slots del Chameleon..."), Toast.LENGTH_SHORT).show();
