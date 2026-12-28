@@ -1,0 +1,79 @@
+# Creature Card Emitter
+
+App Android nativa (Java, sin dependencias externas) para:
+
+1. Leer uno o varios backups `.journal` exportados desde **Creature Journal**.
+2. Elegir una criatura y **exponerla por NFC** como una tarjeta Creature Card (NDEF externo `mysteryhack.com:cc1`, 858 bytes) mediante HCE / NFC Forum Type 4 Tag.
+3. Recorrer **todas las criaturas una a una** en modo cola, avanzando automáticamente cuando el móvil lector termina de leer y se separa.
+4. Crear un **backup remix**: fusiona las criaturas de todos los backups cargados, elige una de las identidades de jugador disponibles (o un jugador nuevo) y, opcionalmente, marca las criaturas nuevas para esa identidad como `pending` / out-of-sync para que se sincronicen al importar el remix.
+
+## Compilar
+
+Requisitos:
+
+- JDK 17 o superior (`javac`, `keytool`).
+- Android SDK con `platforms;android-35` y `build-tools;35.0.0`.
+  - Por ejemplo: `sdkmanager "platforms;android-35" "build-tools;35.0.0"`
+- `ANDROID_HOME` apuntando al SDK (por defecto se usa `$HOME/android-sdk`).
+
+```sh
+chmod +x build.sh
+./build.sh
+```
+
+El APK queda en `build/creature-emitter.apk`.
+
+Instalar:
+
+```sh
+adb install -r build/creature-emitter.apk
+```
+
+## Uso
+
+### Cargar backups
+
+1. En Creature Journal: pestaña **Player** → **Journal Backup** → **Export**.
+2. Copia los archivos `.journal` al móvil emisor (o ábrelos directamente desde donde estén).
+3. En Creature Card Emitter pulsa **Abrir backups** y selecciona uno o varios archivos.
+   - Se recuerdan los URIs con permiso persistente y se recargan al abrir la app.
+
+### Exponer una criatura por NFC
+
+1. Activa NFC en el móvil emisor y mantén la pantalla encendida.
+2. Selecciona una criatura de la lista (o usa **Anterior** / **Siguiente**).
+3. Acerca el otro móvil (con Creature Journal abierto en modo escaneo) a la parte trasera del emisor.
+4. La tarjeta expuesta es el payload de 858 bytes guardado en el backup.
+
+**Importante:** el backup de Creature Journal guarda la tarjeta con la **firma a cero** (solo conserva `secret` y resto de datos). Por tanto, la app lectora mostrará la tarjeta como *unverified* / “Signature Verification Failed” salvo que tenga activada la opción **Scan unverified cards** o se confirmen los 10 toques. El `secret` sí viaja en el payload y sirve para sincronizar si el lector lo importa/escanea con esa advertencia permitida.
+
+### Modo todas
+
+Activa **Modo todas: avanzar automáticamente tras cada lectura**. Cuando el lector completa la lectura del NDEF y se separa (`onDeactivated`), el emisor pasa a la siguiente criatura de la lista ordenada. También puedes avanzar manualmente con **Anterior/Siguiente**.
+
+### Backup remix
+
+1. Pulsa **Backup remix**.
+2. Elige la identidad del jugador que se conservará en el remix (o “Sin identidad / jugador nuevo”).
+3. Marca o desmarca:
+   - **Marcar como out-of-sync (pending) las criaturas nuevas para esta identidad**
+     - Marcado: las criaturas que no estaban en los backups de la identidad elegida se guardan con un descubrimiento `sync: "pending"` y timestamp actual; al importar el remix en Creature Journal y pulsar Sync, la app intentará enviarlas al servidor.
+     - Desmarcado: no se envían; se conservan como `counted`/no pendientes.
+4. Guarda el `.journal` generado.
+
+Reglas de fusión:
+
+- Las criaturas se fusionan por ID (`creatureIdHex`).
+- Se prefiere la tarjeta con `secret` no vacío y `verified: true`; si hay empate, la del backup de la identidad elegida.
+- Se unen colecciones, notas y descubrimientos por evento.
+- El bloque `player` es el de la identidad elegida (o `{}` para jugador nuevo).
+- Los `settings` salen del backup de la identidad elegida (o del primer backup).
+- Se recalcula `found` de cada colección.
+
+## Limitaciones y avisos
+
+- **No usa Internet** ni pide permisos de red; todo es local.
+- La emulación HCE implementa un **NDEF Type 4 Tag** mínimo (solo lectura) con AIDs `D2760000850101` y `D2760000850100` y un único registro externo `mysteryhack.com:cc1` de 858 bytes.
+- Los backups contienen **secret** de las tarjetas y la **clave de jugador**; trátalos como archivos sensibles.
+- Importar un backup en Creature Journal **reemplaza todo el journal** (criaturas y jugador). Haz copia antes.
+- Las criaturas reconstruidas solo desde la API pública no tienen `secret` real y el servidor rechazará su sincronización.
