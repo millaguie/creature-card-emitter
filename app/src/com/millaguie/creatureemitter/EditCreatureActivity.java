@@ -41,7 +41,7 @@ public class EditCreatureActivity extends Activity {
         state.ensureLoaded(getApplicationContext());
         original = state.getSelectedCreature();
         if (original == null) {
-            Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("Selecciona una criatura primero"), Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -58,24 +58,24 @@ public class EditCreatureActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        UiChrome.addHeader(this, root, "Editar criatura",
-            "Guarda una copia nueva sin modificar la original");
+        UiChrome.addHeader(this, root, I18n.s("Editar criatura"),
+            I18n.s("Guarda una copia nueva sin modificar la original"));
 
         TextView intro = new TextView(this);
-        intro.setText("Original: " + original.displayName() + " (" + original.id + "). "
-            + "El sprite se conserva; la nueva tarjeta se guarda sin firma en el almacén local "
-            + "y se selecciona para emitir por NFC.");
+        intro.setText(I18n.s("Original: ") + original.displayName() + " (" + original.id + "). "
+            + I18n.s("El sprite se conserva; la nueva tarjeta se guarda sin firma en el almacén local ")
+            + I18n.s("y se selecciona para emitir por NFC."));
         intro.setTextSize(12);
         intro.setTextColor(Color.parseColor("#555555"));
         intro.setPadding(0, dp(4), 0, dp(10));
         root.addView(intro);
 
-        nameEdit = addField(root, "Nombre (máx. 24; A-Z a-z 0-9 espacio guion)", original.name);
-        trait1Edit = addField(root, "Trait 1 (máx. 16)", original.trait1);
-        trait2Edit = addField(root, "Trait 2 (máx. 16)", original.trait2);
-        trait3Edit = addField(root, "Trait 3 (máx. 16)", original.trait3);
+        nameEdit = addField(root, I18n.s("Nombre (máx. 24; A-Z a-z 0-9 espacio guion)"), original.name);
+        trait1Edit = addField(root, I18n.s("Trait 1 (máx. 16)"), original.trait1);
+        trait2Edit = addField(root, I18n.s("Trait 2 (máx. 16)"), original.trait2);
+        trait3Edit = addField(root, I18n.s("Trait 3 (máx. 16)"), original.trait3);
 
-        addLabel(root, "Tipo");
+        addLabel(root, I18n.s("Tipo"));
         typeSpinner = new Spinner(this);
         String[] typeNames = new String[8];
         for (int i = 1; i <= 8; i++) typeNames[i - 1] = i + " · " + Palettes.typeName(i);
@@ -88,13 +88,13 @@ public class EditCreatureActivity extends Activity {
 
         eventEdit = addField(root, "Event ID (4 hex)", original.eventIdHex);
         eventEdit.setSingleLine(true);
-        idEdit = addField(root, "Nuevo Creature ID (4 hex, debe ser nuevo)", generateNewId());
+        idEdit = addField(root, I18n.s("Nuevo Creature ID (4 hex, debe ser nuevo)"), generateNewId());
         idEdit.setSingleLine(true);
-        secretEdit = addField(root, "Secret (texto, máx. 24 bytes UTF-8)", original.getSecret());
+        secretEdit = addField(root, I18n.s("Secret (texto, máx. 24 bytes UTF-8)"), original.getSecret());
         secretEdit.setSingleLine(true);
 
         Button save = new Button(this);
-        save.setText("Guardar como nueva criatura");
+        save.setText(I18n.s("Guardar como nueva criatura"));
         save.setAllCaps(false);
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { saveAsNew(); }
@@ -105,7 +105,7 @@ public class EditCreatureActivity extends Activity {
         root.addView(save, saveLp);
 
         Button cancel = new Button(this);
-        cancel.setText("Cancelar");
+        cancel.setText(I18n.s("Cancelar"));
         cancel.setAllCaps(false);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
@@ -180,26 +180,26 @@ public class EditCreatureActivity extends Activity {
         String t1 = trait1Edit.getText().toString().trim();
         String t2 = trait2Edit.getText().toString().trim();
         String t3 = trait3Edit.getText().toString().trim();
-        if (name.isEmpty()) { error("El nombre no puede estar vacío"); return; }
+        if (name.isEmpty()) { error(I18n.s("El nombre no puede estar vacío")); return; }
         if (!validAlphabet(name) || !validAlphabet(t1) || !validAlphabet(t2) || !validAlphabet(t3)) {
-            error("Solo se permiten letras A-Z/a-z, números 0-9, espacio y guion");
+            error(I18n.s("Solo se permiten letras A-Z/a-z, números 0-9, espacio y guion"));
             return;
         }
         if (name.length() > 24 || t1.length() > 16 || t2.length() > 16 || t3.length() > 16) {
-            error("Nombre máx. 24 caracteres; traits máx. 16");
+            error(I18n.s("Nombre máx. 24 caracteres; traits máx. 16"));
             return;
         }
         String eventStr = eventEdit.getText().toString().trim();
         String idStr = idEdit.getText().toString().trim().toUpperCase(Locale.ROOT);
-        if (!eventStr.matches("[0-9A-Fa-f]{4}")) { error("Event ID debe ser 4 hex"); return; }
-        if (!idStr.matches("[0-9A-F]{4}")) { error("Creature ID debe ser 4 hex"); return; }
+        if (!eventStr.matches("[0-9A-Fa-f]{4}")) { error(I18n.s("Event ID debe ser 4 hex")); return; }
+        if (!idStr.matches("[0-9A-F]{4}")) { error(I18n.s("Creature ID debe ser 4 hex")); return; }
         if (state.hasCreature(idStr)) {
-            error("El ID " + idStr + " ya existe. Elige un ID nuevo.");
+            error(I18n.s("El ID ") + idStr + I18n.s(" ya existe. Elige un ID nuevo."));
             return;
         }
         String secret = secretEdit.getText().toString();
         byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (secretBytes.length > 24) { error("El secret ocupa más de 24 bytes UTF-8"); return; }
+        if (secretBytes.length > 24) { error(I18n.s("El secret ocupa más de 24 bytes UTF-8")); return; }
 
         int eventId = Integer.parseInt(eventStr, 16);
         int creatureId = Integer.parseInt(idStr, 16);
@@ -225,10 +225,10 @@ public class EditCreatureActivity extends Activity {
         Arrays.fill(card, 809, 857, (byte) 0); // new card is unsigned
         card[857] = 0;
 
-        CreatureEntry edited = CreatureEntry.fromRawCard(card, false, "Editada");
-        if (edited == null) { error("No se pudo construir la criatura"); return; }
+        CreatureEntry edited = CreatureEntry.fromRawCard(card, false, I18n.s("Editada"));
+        if (edited == null) { error(I18n.s("No se pudo construir la criatura")); return; }
         state.addScannedCard(getApplicationContext(), edited);
-        Toast.makeText(this, "Guardada como nueva: " + edited.displayName()
+        Toast.makeText(this, I18n.s("Guardada como nueva: ") + edited.displayName()
             + " (" + edited.id + ")", Toast.LENGTH_LONG).show();
         finish();
     }

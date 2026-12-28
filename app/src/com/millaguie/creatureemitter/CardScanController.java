@@ -64,9 +64,9 @@ public final class CardScanController {
         writeName = null;
         writeHasSignature = false;
         enableReaderMode();
-        showWaitDialog("Escanear tarjeta",
-            "Acerca la tarjeta Creature Card original a la parte trasera del móvil.\n"
-            + "Se leerán los 888 bytes de memoria de usuario, incluida la firma de 48 bytes.");
+        showWaitDialog(I18n.s("Escanear tarjeta"),
+            I18n.s("Acerca la tarjeta Creature Card original a la parte trasera del móvil.\n")
+            + I18n.s("Se leerán los 888 bytes de memoria de usuario, incluida la firma de 48 bytes."));
     }
 
     public void startReceiveBackup() {
@@ -77,29 +77,29 @@ public final class CardScanController {
         writeName = null;
         writeHasSignature = false;
         enableReaderMode();
-        showWaitDialog("Recibir backup",
-            "Mantén esta pantalla abierta y acerca el otro Creature Emitter que está "
-            + "enviando el backup por NFC. No separes los móviles hasta que termine.");
+        showWaitDialog(I18n.s("Recibir backup"),
+            I18n.s("Mantén esta pantalla abierta y acerca el otro Creature Emitter que está ")
+            + I18n.s("enviando el backup por NFC. No separes los móviles hasta que termine."));
     }
 
     public void startWrite(final CreatureEntry selected) {
         if (selected == null) {
-            toast("Selecciona una criatura primero");
+            toast(I18n.s("Selecciona una criatura primero"));
             return;
         }
         if (selected.hasEmptySignature()) {
             new AlertDialog.Builder(activity)
-                .setTitle("Tarjeta sin firma")
-                .setMessage("Esta criatura viene de un backup y no tiene firma. El duplicado "
-                    + "se escribirá sin firma: el badge lo acepta, pero la app del móvil no lo "
-                    + "verificará.\n\nPara un duplicado completo con firma, escanea primero la "
-                    + "tarjeta original con «Escanear tarjeta».")
-                .setPositiveButton("Continuar sin firma", new DialogInterface.OnClickListener() {
+                .setTitle(I18n.s("Tarjeta sin firma"))
+                .setMessage(I18n.s("Esta criatura viene de un backup y no tiene firma. El duplicado ")
+                    + I18n.s("se escribirá sin firma: el badge lo acepta, pero la app del móvil no lo ")
+                    + I18n.s("verificará.\n\nPara un duplicado completo con firma, escanea primero la ")
+                    + I18n.s("tarjeta original con «Escanear tarjeta»."))
+                .setPositiveButton(I18n.s("Continuar sin firma"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         beginWrite(selected);
                     }
                 })
-                .setNegativeButton("Cancelar", null)
+                .setNegativeButton(I18n.s("Cancelar"), null)
                 .show();
         } else {
             beginWrite(selected);
@@ -111,7 +111,7 @@ public final class CardScanController {
         try {
             writeUsermem = CardFormat.wrapPayload(selected.card);
         } catch (Exception e) {
-            toast("No se pudo preparar el duplicado: " + err(e));
+            toast(I18n.s("No se pudo preparar el duplicado: ") + err(e));
             return;
         }
         writeName = selected.displayName();
@@ -119,10 +119,10 @@ public final class CardScanController {
         cancelled = false;
         mode = MODE_WRITE;
         enableReaderMode();
-        showWaitDialog("Escribir duplicado",
-            "Acerca una tarjeta NTAG216 virgen a la parte trasera del móvil.\n"
-            + "Se escribirán 888 bytes" + (writeHasSignature ? " (firma incluida)" : " (sin firma)")
-            + " y se verificará la lectura. No separes la tarjeta hasta que termine.");
+        showWaitDialog(I18n.s("Escribir duplicado"),
+            I18n.s("Acerca una tarjeta NTAG216 virgen a la parte trasera del móvil.\n")
+            + I18n.s("Se escribirán 888 bytes") + (writeHasSignature ? I18n.s(" (firma incluida)") : I18n.s(" (sin firma)"))
+            + I18n.s(" y se verificará la lectura. No separes la tarjeta hasta que termine."));
     }
 
     public void onNewIntent(Intent intent) {
@@ -156,10 +156,10 @@ public final class CardScanController {
         disableReaderMode();
         if (waitDialog != null) {
             waitDialog.setMessage(currentMode == MODE_SCAN
-                ? "Leyendo tarjeta... no la separes."
+                ? I18n.s("Leyendo tarjeta... no la separes.")
                 : currentMode == MODE_RECEIVE
-                    ? "Recibiendo backup... no separes los móviles."
-                    : "Escribiendo duplicado... no separes la tarjeta.");
+                    ? I18n.s("Recibiendo backup... no separes los móviles.")
+                    : I18n.s("Escribiendo duplicado... no separes la tarjeta."));
         }
 
         executor.execute(new Runnable() {
@@ -174,7 +174,7 @@ public final class CardScanController {
     private void receiveTag(Tag tag) {
         IsoDep iso = IsoDep.get(tag);
         if (iso == null) {
-            fail("Error recibiendo backup: la etiqueta no es IsoDep");
+            fail(I18n.s("Error recibiendo backup: la etiqueta no es IsoDep"));
             return;
         }
         try {
@@ -191,17 +191,17 @@ public final class CardScanController {
                 (byte) BackupCodec.META_LEN
             });
             checkSw(meta, "GET_META");
-            if (meta.length < BackupCodec.META_LEN + 2) throw new Exception("Metadatos incompletos");
+            if (meta.length < BackupCodec.META_LEN + 2) throw new Exception(I18n.s("Metadatos incompletos"));
             int version = meta[0] & 0xFF;
-            if (version != 1) throw new Exception("Versión de protocolo no soportada: " + version);
+            if (version != 1) throw new Exception(I18n.s("Versión de protocolo no soportada: ") + version);
             int len = ((meta[1] & 0xFF) << 24) | ((meta[2] & 0xFF) << 16)
                 | ((meta[3] & 0xFF) << 8) | (meta[4] & 0xFF);
             int crc = ((meta[5] & 0xFF) << 24) | ((meta[6] & 0xFF) << 16)
                 | ((meta[7] & 0xFF) << 8) | (meta[8] & 0xFF);
             final int sessionCode = ((meta[9] & 0xFF) << 8) | (meta[10] & 0xFF);
-            if (len <= 0 || len > 15 * 1024 * 1024) throw new Exception("Tamaño inválido: " + len);
+            if (len <= 0 || len > 15 * 1024 * 1024) throw new Exception(I18n.s("Tamaño inválido: ") + len);
             int chunks = (len + BackupCodec.CHUNK_SIZE - 1) / BackupCodec.CHUNK_SIZE;
-            if (chunks > 65535) throw new Exception("Backup demasiado grande");
+            if (chunks > 65535) throw new Exception(I18n.s("Backup demasiado grande"));
             ByteArrayOutputStream out = new ByteArrayOutputStream(len);
             for (int idx = 0; idx < chunks; idx++) {
                 byte[] cmd = new byte[] {
@@ -212,24 +212,24 @@ public final class CardScanController {
                 byte[] resp = iso.transceive(cmd);
                 checkSw(resp, "READ_CHUNK " + idx);
                 int n = resp.length - 2;
-                if (n <= 0) throw new Exception("Chunk vacío en " + idx);
+                if (n <= 0) throw new Exception(I18n.s("Chunk vacío en ") + idx);
                 out.write(resp, 0, n);
             }
             byte[] compressed = out.toByteArray();
             if (compressed.length != len) {
-                throw new Exception("Tamaño recibido distinto: " + compressed.length + " != " + len);
+                throw new Exception(I18n.s("Tamaño recibido distinto: ") + compressed.length + " != " + len);
             }
-            if (BackupCodec.crc32(compressed) != crc) throw new Exception("CRC32 incorrecto");
+            if (BackupCodec.crc32(compressed) != crc) throw new Exception(I18n.s("CRC32 incorrecto"));
             String json = BackupCodec.decompress(compressed);
             final JSONObject root = new JSONObject(json);
             JSONObject creatures = root.optJSONObject("creatures");
-            if (creatures == null) throw new Exception("El backup no contiene 'creatures'");
-            if (creatures.length() > 20000) throw new Exception("El backup tiene demasiadas criaturas");
+            if (creatures == null) throw new Exception(I18n.s("El backup no contiene 'creatures'"));
+            if (creatures.length() > 20000) throw new Exception(I18n.s("El backup tiene demasiadas criaturas"));
             java.util.Iterator<String> keys = creatures.keys();
             while (keys.hasNext()) {
                 String key = keys.next();
                 if (CreatureEntry.parse(key, creatures.optJSONObject(key), "recibido") == null) {
-                    throw new Exception("El backup contiene una criatura inválida: " + key);
+                    throw new Exception(I18n.s("El backup contiene una criatura inválida: ") + key);
                 }
             }
             try {
@@ -246,14 +246,14 @@ public final class CardScanController {
                 }
             });
         } catch (final Exception e) {
-            fail("Error recibiendo backup: " + err(e));
+            fail(I18n.s("Error recibiendo backup: ") + err(e));
         } finally {
             try { iso.close(); } catch (Exception ignored) {}
         }
     }
 
     private static void checkSw(byte[] resp, String what) throws Exception {
-        if (resp == null || resp.length < 2) throw new Exception(what + ": respuesta vacía");
+        if (resp == null || resp.length < 2) throw new Exception(what + I18n.s(": respuesta vacía"));
         int sw1 = resp[resp.length - 2] & 0xFF;
         int sw2 = resp[resp.length - 1] & 0xFF;
         if (sw1 != 0x90 || sw2 != 0x00) {
@@ -270,8 +270,8 @@ public final class CardScanController {
             Log.i(TAG, "scanTag: payload " + payload.length + " bytes");
             final boolean hasSig = !CreatureEntry.hasEmptySignatureStatic(payload);
             final boolean valid = hasSig && EcdsaP192.verify(payload);
-            final CreatureEntry entry = CreatureEntry.fromRawCard(payload, valid, "Tarjeta escaneada");
-            if (entry == null) throw new Exception("No se pudo interpretar la criatura");
+            final CreatureEntry entry = CreatureEntry.fromRawCard(payload, valid, I18n.s("Tarjeta escaneada"));
+            if (entry == null) throw new Exception(I18n.s("No se pudo interpretar la criatura"));
             Log.i(TAG, "scanTag: OK id=" + entry.id + " name=" + entry.displayName()
                 + " sig=" + hasSig + " valid=" + valid);
             if (!shouldDeliver()) return;
@@ -283,7 +283,7 @@ public final class CardScanController {
             });
         } catch (final Exception e) {
             Log.e(TAG, "scanTag failed", e);
-            fail("Error leyendo la tarjeta: " + err(e));
+            fail(I18n.s("Error leyendo la tarjeta: ") + err(e));
         }
     }
 
@@ -301,7 +301,7 @@ public final class CardScanController {
             });
         } catch (final Exception e) {
             Log.e(TAG, "writeTag failed", e);
-            fail("Error escribiendo el duplicado: " + err(e));
+            fail(I18n.s("Error escribiendo el duplicado: ") + err(e));
         }
     }
 
@@ -363,11 +363,11 @@ public final class CardScanController {
     private boolean ensureNfc() {
         nfcAdapter = NfcAdapter.getDefaultAdapter(activity);
         if (nfcAdapter == null) {
-            toast("Este dispositivo no tiene NFC");
+            toast(I18n.s("Este dispositivo no tiene NFC"));
             return false;
         }
         if (!nfcAdapter.isEnabled()) {
-            toast("Activa NFC para leer/escribir tarjetas");
+            toast(I18n.s("Activa NFC para leer/escribir tarjetas"));
             try {
                 activity.startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
             } catch (Exception ignored) {
@@ -383,7 +383,7 @@ public final class CardScanController {
             .setTitle(title)
             .setMessage(message)
             .setCancelable(false)
-            .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() {
+            .setNegativeButton(I18n.s("Cancelar"), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     cancelInternal();
                 }
@@ -413,7 +413,7 @@ public final class CardScanController {
             nfcAdapter.enableForegroundDispatch(activity, pi,
                 new IntentFilter[] { tech }, techLists);
         } catch (Exception e) {
-            toast("No se pudo activar el lector NFC: " + err(e));
+            toast(I18n.s("No se pudo activar el lector NFC: ") + err(e));
         }
     }
 

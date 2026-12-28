@@ -1,12 +1,18 @@
 package com.millaguie.creatureemitter;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.nfc.NfcAdapter;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,6 +28,7 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,7 +40,12 @@ public class CardsActivity extends Activity {
     private AppState state;
     private CardScanController scanController;
     private ChameleonUsbController chameleonUsb;
+    private ChameleonBleController chameleonBle;
     private Button chameleonBtn;
+    private Button chameleonBleBtn;
+    private boolean chameleonUseBle = false;
+    private int pendingBleAction = 0;
+    private static final int REQ_BLE = 501;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private boolean startScanOnResume = false;
     private boolean nfcPrompted = false;
@@ -67,10 +79,10 @@ public class CardsActivity extends Activity {
         @Override public void onDuplicateWritten(String name, boolean hasSignature) {
             refreshUi();
             new AlertDialog.Builder(CardsActivity.this)
-                .setTitle("Duplicado completo escrito")
-                .setMessage("Se escribió y verificó la tarjeta de «" + name + "»"
-                    + " (888 bytes, firma " + (hasSignature ? "incluida" : "sin firma") + ").")
-                .setPositiveButton("OK", null)
+                .setTitle(I18n.s("Duplicado completo escrito"))
+                .setMessage(I18n.s("Se escribió y verificó la tarjeta de «") + name + "»"
+                    + I18n.s(" (888 bytes, firma ") + (hasSignature ? I18n.s("incluida") : I18n.s("sin firma")) + ").")
+                .setPositiveButton(I18n.s("OK"), null)
                 .show();
         }
 
@@ -81,9 +93,9 @@ public class CardsActivity extends Activity {
         @Override public void onError(String message) {
             refreshUi();
             new AlertDialog.Builder(CardsActivity.this)
-                .setTitle("Error NFC")
+                .setTitle(I18n.s("Error NFC"))
                 .setMessage(message)
-                .setPositiveButton("OK", null)
+                .setPositiveButton(I18n.s("OK"), null)
                 .show();
         }
     };
@@ -94,14 +106,9 @@ public class CardsActivity extends Activity {
         state = AppState.get();
         state.ensureLoaded(getApplicationContext());
         scanController = new CardScanController(this, scanListener);
-        chameleonUsb = new ChameleonUsbController(this, new ChameleonUsbController.Listener() {
+        ChameleonUsbController.Listener usbListener = new ChameleonUsbController.Listener() {
             @Override public void onChameleonSuccess(int slot, String creatureName) {
-                new AlertDialog.Builder(CardsActivity.this)
-                    .setTitle("Chameleon cargado")
-                    .setMessage("«" + creatureName + "» cargada en el slot " + slot
-                        + " como NTAG216.\n\nAcerca el Chameleon al badge en Read Card.")
-                    .setPositiveButton("OK", null)
-                    .show();
+                showChameleonSuccess(slot, creatureName);
             }
 
             @Override public void onChameleonSlots(List<ChameleonUsbController.SlotInfo> slots) {
@@ -109,11 +116,21 @@ public class CardsActivity extends Activity {
             }
 
             @Override public void onChameleonError(String message) {
-                new AlertDialog.Builder(CardsActivity.this)
-                    .setTitle("Error Chameleon")
-                    .setMessage(message)
-                    .setPositiveButton("OK", null)
-                    .show();
+                showChameleonError(message);
+            }
+        };
+        chameleonUsb = new ChameleonUsbController(this, usbListener);
+        chameleonBle = new ChameleonBleController(this, new ChameleonBleController.Listener() {
+            @Override public void onChameleonSuccess(int slot, String creatureName) {
+                showChameleonSuccess(slot, creatureName);
+            }
+
+            @Override public void onChameleonSlots(List<ChameleonUsbController.SlotInfo> slots) {
+                showChameleonSlots(slots);
+            }
+
+            @Override public void onChameleonError(String message) {
+                showChameleonError(message);
             }
         });
         setContentView(buildUi());
@@ -127,8 +144,8 @@ public class CardsActivity extends Activity {
 
     private View buildUi() {
         LinearLayout root = UiChrome.root(this);
-        UiChrome.addHeader(this, root, "Tarjetas físicas",
-            "Escanea una tarjeta real o escribe un duplicado completo en una NTAG216");
+        UiChrome.addHeader(this, root, I18n.s("Tarjetas físicas"),
+            I18n.s("Escanea una tarjeta real o escribe un duplicado completo en una NTAG216"));
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.HORIZONTAL);
@@ -164,7 +181,7 @@ public class CardsActivity extends Activity {
         root.addView(panel);
 
         chooseBtn = new Button(this);
-        chooseBtn.setText("Elegir criatura en Emitir");
+        chooseBtn.setText(I18n.s("Elegir criatura en Emitir"));
         chooseBtn.setAllCaps(false);
         chooseBtn.setTextSize(13);
         chooseBtn.setOnClickListener(new View.OnClickListener() {
@@ -176,7 +193,7 @@ public class CardsActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         scanBtn = new Button(this);
-        scanBtn.setText("Escanear tarjeta");
+        scanBtn.setText(I18n.s("Escanear tarjeta"));
         scanBtn.setAllCaps(false);
         scanBtn.setTextSize(16);
         scanBtn.setOnClickListener(new View.OnClickListener() {
@@ -190,7 +207,7 @@ public class CardsActivity extends Activity {
         root.addView(scanBtn, scanLp);
 
         duplicateBtn = new Button(this);
-        duplicateBtn.setText("Duplicar tarjeta en NTAG216");
+        duplicateBtn.setText(I18n.s("Duplicar tarjeta en NTAG216"));
         duplicateBtn.setAllCaps(false);
         duplicateBtn.setTextSize(16);
         duplicateBtn.setOnClickListener(new View.OnClickListener() {
@@ -204,39 +221,138 @@ public class CardsActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         chameleonBtn = new Button(this);
-        chameleonBtn.setText("Enviar a Chameleon (USB OTG)");
+        chameleonBtn.setText(I18n.s("Enviar a Chameleon (USB OTG)"));
         chameleonBtn.setAllCaps(false);
         chameleonBtn.setTextSize(16);
         chameleonBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { chooseChameleonSlot(); }
+            @Override public void onClick(View v) { chooseChameleonSlot(false); }
         });
         LinearLayout.LayoutParams chamLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         chamLp.setMargins(0, dp(6), 0, 0);
         root.addView(chameleonBtn, chamLp);
 
+        chameleonBleBtn = new Button(this);
+        chameleonBleBtn.setText(I18n.s("Enviar a Chameleon (Bluetooth)"));
+        chameleonBleBtn.setAllCaps(false);
+        chameleonBleBtn.setTextSize(16);
+        chameleonBleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { chooseChameleonSlot(true); }
+        });
+        LinearLayout.LayoutParams bleLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bleLp.setMargins(0, dp(6), 0, 0);
+        root.addView(chameleonBleBtn, bleLp);
+
         hintText = new TextView(this);
         hintText.setTextSize(12);
         hintText.setTextColor(Color.parseColor("#555555"));
         hintText.setPadding(0, dp(12), 0, 0);
-        hintText.setText("Escanear lee los 888 bytes de memoria de la tarjeta original, "
-            + "comprueba la firma ECDSA P-192 (válida/inválida/sin firma), la guarda siempre "
-            + "automáticamente en el almacén local con su firma incluida y muestra la "
-            + "información durante 4 segundos.\n\nDuplicar escribe esos 888 bytes "
-            + "(con la firma si la tiene) en una NTAG216 virgen NDEF (CC E1 10 6D/6F 00) y "
-            + "verifica la lectura.\n\nEl badge lee NTAG216 físicas; no puede leer la "
-            + "emulación HCE Type 4 del móvil.");
+        hintText.setText(I18n.s("Escanear lee los 888 bytes de memoria de la tarjeta original, ")
+            + I18n.s("comprueba la firma ECDSA P-192 (válida/inválida/sin firma), la guarda siempre ")
+            + I18n.s("automáticamente en el almacén local con su firma incluida y muestra la ")
+            + I18n.s("información durante 4 segundos.\n\nDuplicar escribe esos 888 bytes ")
+            + I18n.s("(con la firma si la tiene) en una NTAG216 virgen NDEF (CC E1 10 6D/6F 00) y ")
+            + I18n.s("verifica la lectura.\n\nEl badge lee NTAG216 físicas; no puede leer la ")
+            + I18n.s("emulación HCE Type 4 del móvil."));
         root.addView(hintText);
         return root;
     }
 
-    private void chooseChameleonSlot() {
+    private void showChameleonSuccess(int slot, String creatureName) {
+        new AlertDialog.Builder(this)
+            .setTitle(I18n.s("Chameleon cargado"))
+            .setMessage("«" + creatureName + I18n.s("» cargada en el slot ") + slot
+                + I18n.s(" como NTAG216.\n\nAcerca el Chameleon al badge en Read Card."))
+            .setPositiveButton(I18n.s("OK"), null)
+            .show();
+    }
+
+    private void showChameleonError(String message) {
+        new AlertDialog.Builder(this)
+            .setTitle(I18n.s("Error Chameleon"))
+            .setMessage(message)
+            .setPositiveButton(I18n.s("OK"), null)
+            .show();
+    }
+
+    private void chooseChameleonSlot(boolean useBle) {
+        chameleonUseBle = useBle;
         if (state.getSelectedCreature() == null) {
-            Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("Selecciona una criatura primero"), Toast.LENGTH_SHORT).show();
             return;
         }
-        Toast.makeText(this, "Leyendo slots del Chameleon...", Toast.LENGTH_SHORT).show();
+        if (useBle) {
+            if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
+                Toast.makeText(this, I18n.s("Este dispositivo no tiene Bluetooth LE"),
+                    Toast.LENGTH_SHORT).show();
+                return;
+            }
+            BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
+            if (adapter == null || !adapter.isEnabled()) {
+                Toast.makeText(this, I18n.s("Activa Bluetooth para usar el Chameleon"),
+                    Toast.LENGTH_SHORT).show();
+                return;
+            }
+            List<String> missing = new ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.BLUETOOTH_SCAN);
+                }
+                if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.BLUETOOTH_CONNECT);
+                }
+            } else {
+                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.ACCESS_FINE_LOCATION);
+                }
+            }
+            if (!missing.isEmpty()) {
+                pendingBleAction = 1;
+                requestPermissions(missing.toArray(new String[0]), REQ_BLE);
+                return;
+            }
+            Toast.makeText(this, I18n.s("Leyendo slots del Chameleon..."), Toast.LENGTH_SHORT).show();
+            if (chameleonBle != null) chameleonBle.listSlots();
+            return;
+        }
+        Toast.makeText(this, I18n.s("Leyendo slots del Chameleon..."), Toast.LENGTH_SHORT).show();
         if (chameleonUsb != null) chameleonUsb.listSlots();
+    }
+
+    private void uploadChameleon(CreatureEntry selected, int slot) {
+        if (chameleonUseBle) {
+            if (chameleonBle != null) chameleonBle.upload(selected, slot);
+        } else if (chameleonUsb != null) {
+            chameleonUsb.upload(selected, slot);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_BLE) return;
+        boolean granted = grantResults.length > 0;
+        for (int r : grantResults) {
+            if (r != PackageManager.PERMISSION_GRANTED) { granted = false; break; }
+        }
+        if (!granted) {
+            new AlertDialog.Builder(this)
+                .setTitle(I18n.s("Error Chameleon"))
+                .setMessage(I18n.s("Permiso Bluetooth denegado"))
+                .setPositiveButton(I18n.s("OK"), null)
+                .show();
+            return;
+        }
+        if (pendingBleAction == 1 && chameleonBle != null) {
+            pendingBleAction = 0;
+            Toast.makeText(this, I18n.s("Leyendo slots del Chameleon..."), Toast.LENGTH_SHORT).show();
+            chameleonBle.listSlots();
+        }
     }
 
     private void showChameleonSlots(final List<ChameleonUsbController.SlotInfo> slots) {
@@ -245,30 +361,28 @@ public class CardsActivity extends Activity {
         String[] labels = new String[slots.size()];
         for (int i = 0; i < slots.size(); i++) labels[i] = slots.get(i).label();
         new AlertDialog.Builder(this)
-            .setTitle("Elige slot del Chameleon")
+            .setTitle(I18n.s("Elige slot del Chameleon"))
             .setItems(labels, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     final ChameleonUsbController.SlotInfo slot = slots.get(which);
                     if (slot.hasHfContent()) {
                         new AlertDialog.Builder(CardsActivity.this)
-                            .setTitle("Reemplazar slot " + slot.slot + "?")
-                            .setMessage(slot.label() + "\n\nSe reemplazará su contenido por «"
-                                + selected.displayName() + "» como NTAG216.")
-                            .setPositiveButton("Reemplazar", new DialogInterface.OnClickListener() {
+                            .setTitle(I18n.s("Reemplazar slot ") + slot.slot + "?")
+                            .setMessage(slot.label() + I18n.s("\n\nSe reemplazará su contenido por «")
+                                + selected.displayName() + I18n.s("» como NTAG216."))
+                            .setPositiveButton(I18n.s("Reemplazar"), new DialogInterface.OnClickListener() {
                                 @Override public void onClick(DialogInterface d, int w) {
-                                    if (chameleonUsb != null) {
-                                        chameleonUsb.upload(selected, slot.slot);
-                                    }
+                                    uploadChameleon(selected, slot.slot);
                                 }
                             })
-                            .setNegativeButton("Cancelar", null)
+                            .setNegativeButton(I18n.s("Cancelar"), null)
                             .show();
-                    } else if (chameleonUsb != null) {
-                        chameleonUsb.upload(selected, slot.slot);
+                    } else {
+                        uploadChameleon(selected, slot.slot);
                     }
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(I18n.s("Cancelar"), null)
             .show();
     }
 
@@ -276,18 +390,20 @@ public class CardsActivity extends Activity {
         CreatureEntry selected = state.getSelectedCreature();
         if (selected == null) {
             spriteView.setImageDrawable(null);
-            nameText.setText("Ninguna criatura seleccionada");
-            metaText.setText("Elige una en Emitir o escanea una tarjeta");
+            nameText.setText(I18n.s("Ninguna criatura seleccionada"));
+            metaText.setText(I18n.s("Elige una en Emitir o escanea una tarjeta"));
             duplicateBtn.setEnabled(false);
             chameleonBtn.setEnabled(false);
+            chameleonBleBtn.setEnabled(false);
         } else {
             spriteView.setImageBitmap(selected.getSpriteBitmap());
             nameText.setText(selected.displayName() + " (" + selected.id + ")");
-            metaText.setText(selected.typeName + " · Evento " + selected.eventIdHex
+            metaText.setText(selected.typeName + I18n.s(" · Evento ") + selected.eventIdHex
                 + " · " + selected.signatureLabel()
-                + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
+                + (state.isLocal(selected.id) ? I18n.s(" · EN ALMACÉN LOCAL") : ""));
             duplicateBtn.setEnabled(true);
             chameleonBtn.setEnabled(true);
+            chameleonBleBtn.setEnabled(true);
         }
     }
 
@@ -296,16 +412,16 @@ public class CardsActivity extends Activity {
             try { infoDialog.dismiss(); } catch (Exception ignored) {}
             infoDialog = null;
         }
-        String message = "Nombre: " + entry.displayName()
-            + "\nID: " + entry.id + " · Tipo: " + entry.typeName
-            + " · Evento: " + entry.eventIdHex
-            + "\nTraits: " + entry.trait1 + " / " + entry.trait2 + " / " + entry.trait3
-            + "\nFirma: " + entry.signatureLabel()
-            + "\n\nGuardada automáticamente en el almacén local.";
+        String message = I18n.s("Nombre: ") + entry.displayName()
+            + I18n.s("\nID: ") + entry.id + I18n.s(" · Tipo: ") + entry.typeName
+            + I18n.s(" · Evento: ") + entry.eventIdHex
+            + I18n.s("\nTraits: ") + entry.trait1 + " / " + entry.trait2 + " / " + entry.trait3
+            + I18n.s("\nFirma: ") + entry.signatureLabel()
+            + I18n.s("\n\nGuardada automáticamente en el almacén local.");
         final AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("Tarjeta leída")
+            .setTitle(I18n.s("Tarjeta leída"))
             .setMessage(message)
-            .setPositiveButton("Cerrar", null)
+            .setPositiveButton(I18n.s("Cerrar"), null)
             .create();
         infoDialog = dialog;
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -345,7 +461,7 @@ public class CardsActivity extends Activity {
             if (scanController != null) scanController.startScan();
         } else if (!nfcPrompted) {
             nfcPrompted = true;
-            Toast.makeText(this, "Activa NFC para escanear la tarjeta", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("Activa NFC para escanear la tarjeta"), Toast.LENGTH_SHORT).show();
             try { startActivity(new Intent(Settings.ACTION_NFC_SETTINGS)); } catch (Exception ignored) {}
         }
     }
@@ -372,6 +488,7 @@ public class CardsActivity extends Activity {
         mainHandler.removeCallbacksAndMessages(null);
         if (scanController != null) scanController.onDestroy();
         if (chameleonUsb != null) chameleonUsb.onDestroy();
+        if (chameleonBle != null) chameleonBle.onDestroy();
         executor.shutdownNow();
         super.onDestroy();
     }

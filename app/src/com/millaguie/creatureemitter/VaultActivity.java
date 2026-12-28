@@ -71,8 +71,8 @@ public class VaultActivity extends Activity {
 
     private View buildUi() {
         LinearLayout root = UiChrome.root(this);
-        UiChrome.addHeader(this, root, "Almacén local",
-            "Criaturas guardadas en la app; importa desde backups o edita y crea nuevas");
+        UiChrome.addHeader(this, root, I18n.s("Almacén local"),
+            I18n.s("Criaturas guardadas en la app; importa desde backups o edita y crea nuevas"));
 
         summaryText = new TextView(this);
         summaryText.setTextSize(13);
@@ -146,7 +146,7 @@ public class VaultActivity extends Activity {
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         actionRow.setPadding(0, dp(4), 0, dp(2));
         importCurrentBtn = new Button(this);
-        importCurrentBtn.setText("Importar seleccionada");
+        importCurrentBtn.setText(I18n.s("Importar seleccionada"));
         importCurrentBtn.setAllCaps(false);
         importCurrentBtn.setTextSize(12);
         importCurrentBtn.setOnClickListener(new View.OnClickListener() {
@@ -155,7 +155,7 @@ public class VaultActivity extends Activity {
         actionRow.addView(importCurrentBtn, new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         importAllBtn = new Button(this);
-        importAllBtn.setText("Importar todas");
+        importAllBtn.setText(I18n.s("Importar todas"));
         importAllBtn.setAllCaps(false);
         importAllBtn.setTextSize(12);
         importAllBtn.setOnClickListener(new View.OnClickListener() {
@@ -168,13 +168,13 @@ public class VaultActivity extends Activity {
         root.addView(actionRow);
 
         editBtn = new Button(this);
-        editBtn.setText("Editar y guardar como nueva");
+        editBtn.setText(I18n.s("Editar y guardar como nueva"));
         editBtn.setAllCaps(false);
         editBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (state.getSelectedCreature() == null) {
                     Toast.makeText(VaultActivity.this,
-                        "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
+                        I18n.s("Selecciona una criatura primero"), Toast.LENGTH_SHORT).show();
                 } else {
                     startActivity(new Intent(VaultActivity.this, EditCreatureActivity.class));
                 }
@@ -184,7 +184,7 @@ public class VaultActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         searchEdit = new EditText(this);
-        searchEdit.setHint("Buscar por nombre, ID o tipo");
+        searchEdit.setHint(I18n.s("Buscar por nombre, ID o tipo"));
         searchEdit.setSingleLine(true);
         searchEdit.setTextSize(14);
         searchEdit.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -226,25 +226,25 @@ public class VaultActivity extends Activity {
 
     private void refreshUi() {
         updatingUi = true;
-        summaryText.setText("Cargadas: " + state.creatureCount()
-            + " · Almacén local: " + state.localCount()
-            + " · Firmadas: " + state.countSigned());
+        summaryText.setText(I18n.s("Cargadas: ") + state.creatureCount()
+            + I18n.s(" · Almacén local: ") + state.localCount()
+            + I18n.s(" · Firmadas: ") + state.countSigned());
         localOnlyCheck.setChecked(showLocalOnly);
-        localOnlyCheck.setText("Solo almacén local (" + state.localCount() + ")");
+        localOnlyCheck.setText(I18n.s("Solo almacén local (") + state.localCount() + ")");
         signedOnlyCheck.setChecked(showSignedOnly);
-        signedOnlyCheck.setText("Solo firmadas (" + state.countSigned() + ")");
+        signedOnlyCheck.setText(I18n.s("Solo firmadas (") + state.countSigned() + ")");
 
         CreatureEntry selected = state.getSelectedCreature();
         if (selected == null) {
             spriteView.setImageDrawable(null);
-            selectedName.setText("Ninguna criatura seleccionada");
+            selectedName.setText(I18n.s("Ninguna criatura seleccionada"));
             selectedMeta.setText("");
         } else {
             spriteView.setImageBitmap(selected.getSpriteBitmap());
             selectedName.setText(selected.displayName() + " (" + selected.id + ")");
-            selectedMeta.setText(selected.typeName + " · Evento " + selected.eventIdHex
+            selectedMeta.setText(selected.typeName + I18n.s(" · Evento ") + selected.eventIdHex
                 + " · " + selected.signatureLabel()
-                + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
+                + (state.isLocal(selected.id) ? I18n.s(" · EN ALMACÉN LOCAL") : ""));
         }
         importCurrentBtn.setEnabled(selected != null);
         importAllBtn.setEnabled(state.hasCreatures());
@@ -270,20 +270,20 @@ public class VaultActivity extends Activity {
         }
         adapter.setItems(filtered, state.currentCreatureId, state.getLocalIds());
         if (!state.hasCreatures()) {
-            emptyText.setText("No hay criaturas cargadas. Abre un backup o escanea una tarjeta.");
+            emptyText.setText(I18n.s("No hay criaturas cargadas. Abre un backup o escanea una tarjeta."));
         } else if (showLocalOnly && state.localCount() == 0) {
-            emptyText.setText("El almacén local está vacío.\nDesmarca «Solo almacén local» y pulsa «Importar todas».");
+            emptyText.setText(I18n.s("El almacén local está vacío.\nDesmarca «Solo almacén local» y pulsa «Importar todas»."));
         } else if (showSignedOnly && state.countSigned() == 0) {
-            emptyText.setText("No hay criaturas con firma válida.");
+            emptyText.setText(I18n.s("No hay criaturas con firma válida."));
         } else {
-            emptyText.setText("No hay criaturas que coincidan con la búsqueda.");
+            emptyText.setText(I18n.s("No hay criaturas que coincidan con la búsqueda."));
         }
     }
 
     private void importSelected() {
         CreatureEntry selected = state.getSelectedCreature();
         if (selected == null) {
-            Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("Selecciona una criatura primero"), Toast.LENGTH_SHORT).show();
             return;
         }
         final List<String> ids = new ArrayList<>();
@@ -295,8 +295,8 @@ public class VaultActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         Toast.makeText(VaultActivity.this, added > 0
-                                ? "«" + name + "» importada al almacén local"
-                                : "«" + name + "» ya estaba en el almacén local",
+                                ? "«" + name + I18n.s("» importada al almacén local")
+                                : "«" + name + I18n.s("» ya estaba en el almacén local"),
                             Toast.LENGTH_SHORT).show();
                     }
                 });
@@ -306,7 +306,7 @@ public class VaultActivity extends Activity {
 
     private void importAll() {
         if (!state.hasCreatures()) {
-            Toast.makeText(this, "No hay criaturas para importar", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("No hay criaturas para importar"), Toast.LENGTH_SHORT).show();
             return;
         }
         executor.execute(new Runnable() {
@@ -315,8 +315,8 @@ public class VaultActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         Toast.makeText(VaultActivity.this, added > 0
-                                ? "Importadas " + added + " criaturas al almacén local"
-                                : "Todas las criaturas ya estaban en el almacén local",
+                                ? I18n.s("Importadas ") + added + I18n.s(" criaturas al almacén local")
+                                : I18n.s("Todas las criaturas ya estaban en el almacén local"),
                             Toast.LENGTH_SHORT).show();
                     }
                 });

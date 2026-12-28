@@ -72,7 +72,7 @@ public class EmitActivity extends Activity {
                         if (!moved) {
                             state.setQueueMode(false);
                             Toast.makeText(EmitActivity.this,
-                                "Última criatura de la lista", Toast.LENGTH_SHORT).show();
+                                I18n.s("Última criatura de la lista"), Toast.LENGTH_SHORT).show();
                             refreshUi();
                         }
                     }
@@ -96,8 +96,8 @@ public class EmitActivity extends Activity {
 
     private View buildUi() {
         LinearLayout root = UiChrome.root(this);
-        UiChrome.addHeader(this, root, "Emitir por NFC",
-            "Toca una criatura para emitirla; el otro móvil la lee al instante");
+        UiChrome.addHeader(this, root, I18n.s("Emitir por NFC"),
+            I18n.s("Toca una criatura para emitirla; el otro móvil la lee al instante"));
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.HORIZONTAL);
@@ -154,9 +154,9 @@ public class EmitActivity extends Activity {
         warningText.setTextColor(Color.parseColor("#7A4B00"));
         warningText.setBackgroundColor(Color.parseColor("#FFF3CD"));
         warningText.setPadding(dp(8), dp(5), dp(8), dp(5));
-        warningText.setText("Sin firma o firma inválida: la app del móvil la marcará como no "
-            + "verificada (salvo «Scan unverified cards» o 10 toques). El badge no lee HCE "
-            + "Type 4: usa NTAG216 o Chameleon. Las firmas válidas funcionan de móvil a móvil.");
+        warningText.setText(I18n.s("Sin firma o firma inválida: la app del móvil la marcará como no ")
+            + I18n.s("verificada (salvo «Scan unverified cards» o 10 toques). El badge no lee HCE ")
+            + I18n.s("Type 4: usa NTAG216 o Chameleon. Las firmas válidas funcionan de móvil a móvil."));
         warningText.setVisibility(View.GONE);
         root.addView(warningText);
 
@@ -164,7 +164,7 @@ public class EmitActivity extends Activity {
         navRow.setOrientation(LinearLayout.HORIZONTAL);
         navRow.setPadding(0, dp(8), 0, dp(2));
         prevBtn = new Button(this);
-        prevBtn.setText("◀ Anterior");
+        prevBtn.setText(I18n.s("◀ Anterior"));
         prevBtn.setAllCaps(false);
         prevBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { advanceDisplayed(-1); }
@@ -173,7 +173,7 @@ public class EmitActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         nextBtn = new Button(this);
-        nextBtn.setText("Siguiente ▶");
+        nextBtn.setText(I18n.s("Siguiente ▶"));
         nextBtn.setAllCaps(false);
         nextBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { advanceDisplayed(1); }
@@ -185,7 +185,7 @@ public class EmitActivity extends Activity {
         root.addView(navRow);
 
         queueCheck = new CheckBox(this);
-        queueCheck.setText("Modo todas: avanzar automáticamente tras cada lectura");
+        queueCheck.setText(I18n.s("Modo todas: avanzar automáticamente tras cada lectura"));
         queueCheck.setTextSize(13);
         queueCheck.setTextColor(Color.parseColor("#222222"));
         queueCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
@@ -232,7 +232,7 @@ public class EmitActivity extends Activity {
         root.addView(filters);
 
         searchEdit = new EditText(this);
-        searchEdit.setHint("Buscar por nombre, ID o tipo");
+        searchEdit.setHint(I18n.s("Buscar por nombre, ID o tipo"));
         searchEdit.setSingleLine(true);
         searchEdit.setTextSize(14);
         searchEdit.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -259,7 +259,7 @@ public class EmitActivity extends Activity {
                     CreatureEntry c = (CreatureEntry) o;
                     state.selectCreature(c.id);
                     Toast.makeText(EmitActivity.this,
-                        "Emitiendo por NFC: " + c.displayName(), Toast.LENGTH_SHORT).show();
+                        I18n.s("Emitiendo por NFC: ") + c.displayName(), Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -284,9 +284,9 @@ public class EmitActivity extends Activity {
 
         queueCheck.setChecked(state.queueMode);
         localOnlyCheck.setChecked(showLocalOnly);
-        localOnlyCheck.setText("Solo almacén (" + state.localCount() + ")");
+        localOnlyCheck.setText(I18n.s("Solo almacén (") + state.localCount() + ")");
         signedOnlyCheck.setChecked(showSignedOnly);
-        signedOnlyCheck.setText("Solo firmadas (" + state.countSigned() + ")");
+        signedOnlyCheck.setText(I18n.s("Solo firmadas (") + state.countSigned() + ")");
 
         CreatureEntry selected = state.getSelectedCreature();
         List<CreatureEntry> sorted = state.getSortedCreatures();
@@ -294,29 +294,29 @@ public class EmitActivity extends Activity {
         int total = sorted.size();
         if (selected == null) {
             spriteView.setImageDrawable(null);
-            selectedName.setText("Ninguna criatura seleccionada");
+            selectedName.setText(I18n.s("Ninguna criatura seleccionada"));
             selectedMeta.setText("");
             positionText.setText("");
-            nfcStatus.setText("Carga un backup o escanea una tarjeta.");
+            nfcStatus.setText(I18n.s("Carga un backup o escanea una tarjeta."));
             nfcStatus.setTextColor(Color.parseColor("#666666"));
             warningText.setVisibility(View.GONE);
         } else {
             spriteView.setImageBitmap(selected.getSpriteBitmap());
             selectedName.setText(selected.displayName());
-            selectedMeta.setText("ID " + selected.id + " · " + selected.typeName
-                + " · Evento " + selected.eventIdHex + " · " + selected.signatureLabel());
+            selectedMeta.setText(I18n.s("ID ") + selected.id + " · " + selected.typeName
+                + I18n.s(" · Evento ") + selected.eventIdHex + " · " + selected.signatureLabel());
             positionText.setText((idx + 1) + " / " + total
-                + (state.queueMode ? " · modo todas" : ""));
+                + (state.queueMode ? I18n.s(" · modo todas") : ""));
             warningText.setVisibility(selected.isSignatureValid() ? View.GONE : View.VISIBLE);
             if (nfcAdapter == null) {
-                nfcStatus.setText("Este dispositivo no tiene NFC.");
+                nfcStatus.setText(I18n.s("Este dispositivo no tiene NFC."));
                 nfcStatus.setTextColor(Color.parseColor("#B00020"));
             } else if (!nfcEnabled) {
-                nfcStatus.setText("NFC desactivado. Toca aquí para activarlo.");
+                nfcStatus.setText(I18n.s("NFC desactivado. Toca aquí para activarlo."));
                 nfcStatus.setTextColor(Color.parseColor("#B00020"));
             } else {
-                nfcStatus.setText("NFC listo: emitiendo «" + selected.displayName()
-                    + "». Acerca el otro móvil a la parte trasera.");
+                nfcStatus.setText(I18n.s("NFC listo: emitiendo «") + selected.displayName()
+                    + I18n.s("». Acerca el otro móvil a la parte trasera."));
                 nfcStatus.setTextColor(Color.parseColor("#1B5E20"));
             }
         }
@@ -356,11 +356,11 @@ public class EmitActivity extends Activity {
         nextBtn.setEnabled(displayedIndex >= 0 && displayedIndex < displayed.size() - 1);
         adapter.setItems(filtered, state.currentCreatureId, state.getLocalIds());
         if (!state.hasCreatures()) {
-            emptyText.setText("No hay criaturas. Abre un backup o escanea una tarjeta.");
+            emptyText.setText(I18n.s("No hay criaturas. Abre un backup o escanea una tarjeta."));
         } else if (showSignedOnly && state.countSigned() == 0) {
-            emptyText.setText("No hay criaturas con firma válida. Escanea una tarjeta original.");
+            emptyText.setText(I18n.s("No hay criaturas con firma válida. Escanea una tarjeta original."));
         } else {
-            emptyText.setText("No hay criaturas que coincidan con la búsqueda.");
+            emptyText.setText(I18n.s("No hay criaturas que coincidan con la búsqueda."));
         }
     }
 
@@ -383,7 +383,7 @@ public class EmitActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
         } catch (Exception e) {
-            Toast.makeText(this, "No se pudo abrir los ajustes NFC", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("No se pudo abrir los ajustes NFC"), Toast.LENGTH_SHORT).show();
         }
     }
 

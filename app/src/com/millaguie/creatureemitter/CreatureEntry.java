@@ -55,9 +55,9 @@ public final class CreatureEntry {
     }
 
     public String signatureLabel() {
-        if (signatureStatus == SIG_VALID) return "FIRMA VÁLIDA ✓";
-        if (signatureStatus == SIG_INVALID) return "FIRMA INVÁLIDA";
-        return "SIN FIRMA";
+        if (signatureStatus == SIG_VALID) return I18n.s("FIRMA VÁLIDA ✓");
+        if (signatureStatus == SIG_INVALID) return I18n.s("FIRMA INVÁLIDA");
+        return I18n.s("SIN FIRMA");
     }
 
     public static CreatureEntry parse(String key, JSONObject entry, String sourceBackup) {
@@ -176,6 +176,6 @@ public final class CreatureEntry {
     }
 
     public String displayName() {
-        return name == null || name.isEmpty() ? "(sin nombre)" : name;
+        return name == null || name.isEmpty() ? I18n.s("(sin nombre)") : name;
     }
 }

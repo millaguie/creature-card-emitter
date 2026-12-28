@@ -98,7 +98,7 @@ public final class CreatureAdapter extends BaseAdapter {
 
         CreatureEntry c = items.get(position);
         h.title.setText(c.displayName());
-        h.subtitle.setText("ID " + c.id + " · " + c.typeName + " · Evento " + c.eventIdHex
+        h.subtitle.setText(I18n.s("ID ") + c.id + " · " + c.typeName + I18n.s(" · Evento ") + c.eventIdHex
             + " · " + c.signatureLabel()
             + (c.getSecret().isEmpty() ? "" : " · secret ✓")
             + (localIds.contains(c.id) ? " · LOCAL" : ""));

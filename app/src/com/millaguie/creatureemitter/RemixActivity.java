@@ -72,7 +72,7 @@ public class RemixActivity extends Activity {
             pendingMarkNew = savedInstanceState.getBoolean("pending_mark_new", false);
             pendingIdentityLabel = savedInstanceState.getString("pending_identity", "");
         }
-        setTitle("Backup remix");
+        setTitle(I18n.s("Backup remix"));
         setContentView(buildUi());
         // NoActionBar theme: the in-layout title is drawn below the status bar via UiInsets.
         state.addListener(stateListener);
@@ -89,8 +89,8 @@ public class RemixActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        UiChrome.addHeader(this, root, "Backup remix",
-            "Fusiona backups, elige identidad y guarda un .journal nuevo");
+        UiChrome.addHeader(this, root, I18n.s("Backup remix"),
+            I18n.s("Fusiona backups, elige identidad y guarda un .journal nuevo"));
 
         infoText = new TextView(this);
         infoText.setTextSize(14);
@@ -99,7 +99,7 @@ public class RemixActivity extends Activity {
         root.addView(infoText);
 
         TextView label = new TextView(this);
-        label.setText("Identidad del jugador para el backup remix:");
+        label.setText(I18n.s("Identidad del jugador para el backup remix:"));
         label.setTextSize(15);
         label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         label.setTextColor(Color.parseColor("#111111"));
@@ -120,7 +120,7 @@ public class RemixActivity extends Activity {
         root.addView(identityGroup);
 
         renameIdentityBtn = new Button(this);
-        renameIdentityBtn.setText("Renombrar identidad seleccionada");
+        renameIdentityBtn.setText(I18n.s("Renombrar identidad seleccionada"));
         renameIdentityBtn.setAllCaps(false);
         renameIdentityBtn.setTextSize(13);
         renameIdentityBtn.setOnClickListener(new View.OnClickListener() {
@@ -131,7 +131,7 @@ public class RemixActivity extends Activity {
 
         markPendingCheck = new CheckBox(this);
         markPendingCheck.setText(
-            "Marcar como out-of-sync (pending) las criaturas nuevas para esta identidad");
+            I18n.s("Marcar como out-of-sync (pending) las criaturas nuevas para esta identidad"));
         markPendingCheck.setTextSize(13);
         markPendingCheck.setTextColor(Color.parseColor("#222222"));
         markPendingCheck.setPadding(0, dp(4), 0, dp(6));
@@ -149,7 +149,7 @@ public class RemixActivity extends Activity {
         root.addView(summaryText);
 
         saveBtn = new Button(this);
-        saveBtn.setText("Guardar backup remix (.journal)");
+        saveBtn.setText(I18n.s("Guardar backup remix (.journal)"));
         saveBtn.setAllCaps(false);
         saveBtn.setTextSize(15);
         saveBtn.setOnClickListener(new View.OnClickListener() {
@@ -172,15 +172,15 @@ public class RemixActivity extends Activity {
         rebuilding = true;
         List<Identity> identitiesSnapshot = state.getIdentitiesSnapshot();
         if (state.backupCount() == 0 && state.localCount() == 0) {
-            infoText.setText("No hay backups ni criaturas en el almacén local. "
-                + "Vuelve y abre uno o varios .journal.");
+            infoText.setText(I18n.s("No hay backups ni criaturas en el almacén local. ")
+                + I18n.s("Vuelve y abre uno o varios .journal."));
         } else {
-            infoText.setText("Backups cargados: " + state.backupCount()
-                + " · Criaturas únicas: " + state.creatureCount()
-                + " · Identidades disponibles: " + identitiesSnapshot.size()
-                + " · Almacén local: " + state.localCount()
-                + "\nSe fusionan todas las criaturas (incluido el almacén local); "
-                + "se conserva una sola identidad y el backup reemplazará el journal al importarlo.");
+            infoText.setText(I18n.s("Backups cargados: ") + state.backupCount()
+                + I18n.s(" · Criaturas únicas: ") + state.creatureCount()
+                + I18n.s(" · Identidades disponibles: ") + identitiesSnapshot.size()
+                + I18n.s(" · Almacén local: ") + state.localCount()
+                + I18n.s("\nSe fusionan todas las criaturas (incluido el almacén local); ")
+                + I18n.s("se conserva una sola identidad y el backup reemplazará el journal al importarlo."));
         }
 
         List<String> keys = new ArrayList<>();
@@ -197,7 +197,7 @@ public class RemixActivity extends Activity {
             rb.setId(View.generateViewId());
             rb.setTag(key);
             if (NEW_PLAYER_KEY.equals(key)) {
-                rb.setText("Sin identidad / jugador nuevo (se registrará al sincronizar)");
+                rb.setText(I18n.s("Sin identidad / jugador nuevo (se registrará al sincronizar)"));
             } else {
                 Identity identity = state.findIdentity(key);
                 rb.setText(identity != null ? identity.label() : key);
@@ -215,7 +215,7 @@ public class RemixActivity extends Activity {
         final Identity identity = NEW_PLAYER_KEY.equals(selectedKey)
             ? null : state.findIdentity(selectedKey);
         if (identity == null) {
-            Toast.makeText(this, "Selecciona una identidad guardada para renombrarla",
+            Toast.makeText(this, I18n.s("Selecciona una identidad guardada para renombrarla"),
                 Toast.LENGTH_SHORT).show();
             return;
         }
@@ -224,17 +224,17 @@ public class RemixActivity extends Activity {
         input.setText(identity.customName);
         input.setHint(identity.username.isEmpty() ? identity.playerId : identity.username);
         new AlertDialog.Builder(this)
-            .setTitle("Nombre para la identidad " + identity.playerId)
-            .setMessage("Este nombre se guarda en la app y se usa al elegir la identidad en el remix.")
+            .setTitle(I18n.s("Nombre para la identidad ") + identity.playerId)
+            .setMessage(I18n.s("Este nombre se guarda en la app y se usa al elegir la identidad en el remix."))
             .setView(input)
-            .setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
+            .setPositiveButton(I18n.s("Guardar"), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     state.renameIdentity(getApplicationContext(), identity.key,
                         input.getText().toString());
                     refreshUi();
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(I18n.s("Cancelar"), null)
             .show();
     }
 
@@ -245,21 +245,21 @@ public class RemixActivity extends Activity {
         int total = state.creatureCount();
         int newCount = state.countNewForIdentity(chosen);
         String identityLabel = chosen == null
-            ? "Sin identidad (jugador nuevo)" : chosen.label();
+            ? I18n.s("Sin identidad (jugador nuevo)") : chosen.label();
         String pendingState = markPendingCheck.isChecked()
-            ? "sí, se marcarán como pending para sincronizar"
-            : "no, se conservarán como ya sincronizadas";
-        summaryText.setText("Total de criaturas en el remix: " + total
-            + "\nCriaturas nuevas para la identidad: " + newCount
-            + "\nYa presentes en la identidad: " + Math.max(0, total - newCount)
-            + "\nIdentidad elegida: " + identityLabel
-            + "\nOut-of-sync (nuevas): " + pendingState);
+            ? I18n.s("sí, se marcarán como pending para sincronizar")
+            : I18n.s("no, se conservarán como ya sincronizadas");
+        summaryText.setText(I18n.s("Total de criaturas en el remix: ") + total
+            + I18n.s("\nCriaturas nuevas para la identidad: ") + newCount
+            + I18n.s("\nYa presentes en la identidad: ") + Math.max(0, total - newCount)
+            + I18n.s("\nIdentidad elegida: ") + identityLabel
+            + I18n.s("\nOut-of-sync (nuevas): ") + pendingState);
         saveBtn.setEnabled(total > 0);
     }
 
     private void generateRemix() {
         if (!state.hasCreatures()) {
-            Toast.makeText(this, "No hay criaturas cargadas", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("No hay criaturas cargadas"), Toast.LENGTH_SHORT).show();
             return;
         }
         final Identity chosen = NEW_PLAYER_KEY.equals(selectedKey)
@@ -267,7 +267,7 @@ public class RemixActivity extends Activity {
         final boolean markNew = markPendingCheck.isChecked();
         final List<LoadedBackup> snapshot = state.getSourcesForRemix();
         saveBtn.setEnabled(false);
-        statusText.setText("Generando backup remix...");
+        statusText.setText(I18n.s("Generando backup remix..."));
         executor.execute(new Runnable() {
             @Override public void run() {
                 try {
@@ -288,7 +288,7 @@ public class RemixActivity extends Activity {
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            statusText.setText("Error al generar el remix: " + e.getMessage());
+                            statusText.setText(I18n.s("Error al generar el remix: ") + e.getMessage());
                             updateSummary();
                         }
                     });
@@ -307,7 +307,7 @@ public class RemixActivity extends Activity {
             startActivityForResult(intent, REQ_CREATE);
         } catch (Exception e) {
             pendingJson = null;
-            statusText.setText("No se pudo abrir el selector de destino: " + e);
+            statusText.setText(I18n.s("No se pudo abrir el selector de destino: ") + e);
             updateSummary();
         }
     }
@@ -353,7 +353,7 @@ public class RemixActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null || restoredJson == null) {
             pendingJson = null;
             pendingFile().delete();
-            statusText.setText("Guardado cancelado.");
+            statusText.setText(I18n.s("Guardado cancelado."));
             updateSummary();
             return;
         }
@@ -364,12 +364,12 @@ public class RemixActivity extends Activity {
         final boolean markNew = pendingMarkNew;
         final String identityLabel = pendingIdentityLabel;
         pendingJson = null;
-        statusText.setText("Guardando backup remix...");
+        statusText.setText(I18n.s("Guardando backup remix..."));
         executor.execute(new Runnable() {
             @Override public void run() {
                 try {
                     OutputStream os = getContentResolver().openOutputStream(out, "wt");
-                    if (os == null) throw new Exception("no se pudo abrir el destino");
+                    if (os == null) throw new Exception(I18n.s("no se pudo abrir el destino"));
                     try {
                         os.write(json.getBytes(StandardCharsets.UTF_8));
                         os.flush();
@@ -380,14 +380,14 @@ public class RemixActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (isFinishing() || isDestroyed()) return;
-                            statusText.setText("Backup remix guardado: " + total
-                                + " criaturas · " + newCount + " nuevas para la identidad"
-                                + (markNew ? " (marcadas como pending)"
-                                           : " (no marcadas como pending)")
-                                + ".\nIdentidad: " + identityLabel
-                                + "\nArchivo: " + out);
+                            statusText.setText(I18n.s("Backup remix guardado: ") + total
+                                + I18n.s(" criaturas · ") + newCount + I18n.s(" nuevas para la identidad")
+                                + (markNew ? I18n.s(" (marcadas como pending)")
+                                           : I18n.s(" (no marcadas como pending)"))
+                                + I18n.s(".\nIdentidad: ") + identityLabel
+                                + I18n.s("\nArchivo: ") + out);
                             Toast.makeText(RemixActivity.this,
-                                "Backup remix guardado (" + total + " criaturas)",
+                                I18n.s("Backup remix guardado (") + total + I18n.s(" criaturas)"),
                                 Toast.LENGTH_LONG).show();
                             updateSummary();
                         }
@@ -395,7 +395,7 @@ public class RemixActivity extends Activity {
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            statusText.setText("Error al guardar: " + e.getMessage());
+                            statusText.setText(I18n.s("Error al guardar: ") + e.getMessage());
                             updateSummary();
                         }
                     });

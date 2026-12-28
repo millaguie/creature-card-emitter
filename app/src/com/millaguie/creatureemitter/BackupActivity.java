@@ -73,22 +73,22 @@ public class BackupActivity extends Activity {
             JSONObject creatures = root.optJSONObject("creatures");
             int count = creatures != null ? creatures.length() : 0;
             JSONObject player = root.optJSONObject("player");
-            String identity = "Ninguno";
+            String identity = I18n.s("Ninguno");
             if (player != null) {
                 String username = player.optString("username", "");
                 String pid = player.optString("player_id", "");
-                identity = !username.isEmpty() ? username : (!pid.isEmpty() ? pid : "Ninguno");
+                identity = !username.isEmpty() ? username : (!pid.isEmpty() ? pid : I18n.s("Ninguno"));
             }
             new AlertDialog.Builder(BackupActivity.this)
-                .setTitle("Backup recibido")
-                .setMessage("Código de la sesión del emisor: " + sessionCode
-                    + "\nComprueba que coincide con el código que muestra el móvil emisor."
-                    + "\n\nCriaturas: " + count
-                    + "\nIdentidad: " + identity
-                    + "\n\n¿Guardar el backup en Descargas y cargarlo?")
-                .setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
+                .setTitle(I18n.s("Backup recibido"))
+                .setMessage(I18n.s("Código de la sesión del emisor: ") + sessionCode
+                    + I18n.s("\nComprueba que coincide con el código que muestra el móvil emisor.")
+                    + I18n.s("\n\nCriaturas: ") + count
+                    + I18n.s("\nIdentidad: ") + identity
+                    + I18n.s("\n\n¿Guardar el backup en Descargas y cargarlo?"))
+                .setPositiveButton(I18n.s("Guardar"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        statusText.setText("Guardando backup recibido...");
+                        statusText.setText(I18n.s("Guardando backup recibido..."));
                         executor.execute(new Runnable() {
                             @Override public void run() {
                                 try {
@@ -99,10 +99,10 @@ public class BackupActivity extends Activity {
                                             if (isFinishing() || isDestroyed()) return;
                                             refreshUi();
                                             new AlertDialog.Builder(BackupActivity.this)
-                                                .setTitle("Backup guardado")
-                                                .setMessage("Archivo: " + backup.name
-                                                    + "\nCriaturas: " + backup.creatures.length())
-                                                .setPositiveButton("OK", null)
+                                                .setTitle(I18n.s("Backup guardado"))
+                                                .setMessage(I18n.s("Archivo: ") + backup.name
+                                                    + I18n.s("\nCriaturas: ") + backup.creatures.length())
+                                                .setPositiveButton(I18n.s("OK"), null)
                                                 .show();
                                         }
                                     });
@@ -110,7 +110,7 @@ public class BackupActivity extends Activity {
                                     runOnUiThread(new Runnable() {
                                         @Override public void run() {
                                             if (!isFinishing() && !isDestroyed()) {
-                                                onError("No se pudo guardar el backup recibido: " + err(e));
+                                                onError(I18n.s("No se pudo guardar el backup recibido: ") + err(e));
                                             }
                                         }
                                     });
@@ -119,7 +119,7 @@ public class BackupActivity extends Activity {
                         });
                     }
                 })
-                .setNegativeButton("Descartar", null)
+                .setNegativeButton(I18n.s("Descartar"), null)
                 .setCancelable(false)
                 .show();
         }
@@ -127,9 +127,9 @@ public class BackupActivity extends Activity {
         @Override public void onError(String message) {
             refreshUi();
             new AlertDialog.Builder(BackupActivity.this)
-                .setTitle("Error NFC")
+                .setTitle(I18n.s("Error NFC"))
                 .setMessage(message)
-                .setPositiveButton("OK", null)
+                .setPositiveButton(I18n.s("OK"), null)
                 .show();
         }
     };
@@ -153,8 +153,8 @@ public class BackupActivity extends Activity {
 
     private View buildUi() {
         LinearLayout root = UiChrome.root(this);
-        UiChrome.addHeader(this, root, "Backups y transferencia",
-            "Abre .journal, crea un remix o pasa un backup por NFC");
+        UiChrome.addHeader(this, root, I18n.s("Backups y transferencia"),
+            I18n.s("Abre .journal, crea un remix o pasa un backup por NFC"));
 
         statusText = new TextView(this);
         statusText.setTextSize(13);
@@ -165,7 +165,7 @@ public class BackupActivity extends Activity {
         LinearLayout firstRow = new LinearLayout(this);
         firstRow.setOrientation(LinearLayout.HORIZONTAL);
         openBtn = new Button(this);
-        openBtn.setText("Abrir backups");
+        openBtn.setText(I18n.s("Abrir backups"));
         openBtn.setAllCaps(false);
         openBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openBackups(); }
@@ -174,7 +174,7 @@ public class BackupActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button remixBtn = new Button(this);
-        remixBtn.setText("Crear backup remix");
+        remixBtn.setText(I18n.s("Crear backup remix"));
         remixBtn.setAllCaps(false);
         remixBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -191,7 +191,7 @@ public class BackupActivity extends Activity {
         transferRow.setOrientation(LinearLayout.HORIZONTAL);
         transferRow.setPadding(0, dp(4), 0, dp(4));
         sendBtn = new Button(this);
-        sendBtn.setText("Enviar backup NFC");
+        sendBtn.setText(I18n.s("Enviar backup NFC"));
         sendBtn.setAllCaps(false);
         sendBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSendBackupChooser(); }
@@ -200,7 +200,7 @@ public class BackupActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         receiveBtn = new Button(this);
-        receiveBtn.setText("Recibir backup NFC");
+        receiveBtn.setText(I18n.s("Recibir backup NFC"));
         receiveBtn.setAllCaps(false);
         receiveBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -222,29 +222,29 @@ public class BackupActivity extends Activity {
         TextView info = new TextView(this);
         info.setTextSize(12);
         info.setTextColor(Color.parseColor("#555555"));
-        info.setText("Abrir backups lee los .journal de Descargas y también permite elegir "
-            + "otro archivo. Importar un backup en Creature Journal reemplaza todo el journal.\n\n"
-            + "Enviar backup transmite el backup elegido (comprimido y con CRC32) por NFC a otro "
-            + "Creature Emitter que esté en «Recibir backup NFC». Recibir guarda el archivo en "
-            + "Descargas como creature_journal_nfc_*.journal y lo carga en la app.\n\n"
-            + "Los backups exportados no incluyen la firma; las tarjetas escaneadas sí.");
+        info.setText(I18n.s("Abrir backups lee los .journal de Descargas y también permite elegir ")
+            + I18n.s("otro archivo. Importar un backup en Creature Journal reemplaza todo el journal.\n\n")
+            + I18n.s("Enviar backup transmite el backup elegido (comprimido y con CRC32) por NFC a otro ")
+            + I18n.s("Creature Emitter que esté en «Recibir backup NFC». Recibir guarda el archivo en ")
+            + I18n.s("Descargas como creature_journal_nfc_*.journal y lo carga en la app.\n\n")
+            + I18n.s("Los backups exportados no incluyen la firma; las tarjetas escaneadas sí."));
         root.addView(info);
         return root;
     }
 
     private void refreshUi() {
-        statusText.setText("Backups cargados: " + state.backupCount()
-            + " · Criaturas: " + state.creatureCount()
-            + " · Almacén local: " + state.localCount());
+        statusText.setText(I18n.s("Backups cargados: ") + state.backupCount()
+            + I18n.s(" · Criaturas: ") + state.creatureCount()
+            + I18n.s(" · Almacén local: ") + state.localCount());
         StringBuilder sb = new StringBuilder();
         List<LoadedBackup> snapshot = state.getBackupsSnapshot();
         if (snapshot.isEmpty()) {
-            sb.append("No hay backups cargados.");
+            sb.append(I18n.s("No hay backups cargados."));
         } else {
-            sb.append("Backups cargados:\n");
+            sb.append(I18n.s("Backups cargados:\n"));
             for (LoadedBackup b : snapshot) {
                 sb.append("• ").append(b.name).append(" (").append(b.creatures.length())
-                    .append(" criaturas)\n");
+                    .append(I18n.s(" criaturas)\n"));
             }
         }
         backupsText.setText(sb.toString().trim());
@@ -266,11 +266,11 @@ public class BackupActivity extends Activity {
 
     private void requestAllFilesAccess() {
         new AlertDialog.Builder(this)
-            .setTitle("Acceso a Descargas")
-            .setMessage("Para abrir directamente la carpeta de backups y mostrar solo archivos "
-                + ".journal/.json, concede a la app acceso a todos los archivos. Solo se usa para "
-                + "leer Descargas; la app no tiene permiso de Internet.")
-            .setPositiveButton("Conceder", new DialogInterface.OnClickListener() {
+            .setTitle(I18n.s("Acceso a Descargas"))
+            .setMessage(I18n.s("Para abrir directamente la carpeta de backups y mostrar solo archivos ")
+                + I18n.s(".journal/.json, concede a la app acceso a todos los archivos. Solo se usa para ")
+                + I18n.s("leer Descargas; la app no tiene permiso de Internet."))
+            .setPositiveButton(I18n.s("Conceder"), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     waitingForStoragePermission = true;
                     try {
@@ -284,18 +284,18 @@ public class BackupActivity extends Activity {
                         } catch (Exception e2) {
                             waitingForStoragePermission = false;
                             Toast.makeText(BackupActivity.this,
-                                "No se pudo abrir los ajustes de acceso a archivos: " + e2,
+                                I18n.s("No se pudo abrir los ajustes de acceso a archivos: ") + e2,
                                 Toast.LENGTH_LONG).show();
                         }
                     }
                 }
             })
-            .setNeutralButton("Selector del sistema", new DialogInterface.OnClickListener() {
+            .setNeutralButton(I18n.s("Selector del sistema"), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     launchSystemPicker();
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(I18n.s("Cancelar"), null)
             .show();
     }
 
@@ -338,15 +338,15 @@ public class BackupActivity extends Activity {
         });
         if (files.isEmpty()) {
             new AlertDialog.Builder(this)
-                .setTitle("Sin backups compatibles")
-                .setMessage("No hay archivos .journal ni .json en:\n" + dir.getAbsolutePath()
-                    + "\n\nPuedes buscar en otra carpeta con el selector del sistema.")
-                .setPositiveButton("Selector del sistema", new DialogInterface.OnClickListener() {
+                .setTitle(I18n.s("Sin backups compatibles"))
+                .setMessage(I18n.s("No hay archivos .journal ni .json en:\n") + dir.getAbsolutePath()
+                    + I18n.s("\n\nPuedes buscar en otra carpeta con el selector del sistema."))
+                .setPositiveButton(I18n.s("Selector del sistema"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         launchSystemPicker();
                     }
                 })
-                .setNegativeButton("Cancelar", null)
+                .setNegativeButton(I18n.s("Cancelar"), null)
                 .show();
             return;
         }
@@ -354,13 +354,13 @@ public class BackupActivity extends Activity {
         for (int i = 0; i < files.size(); i++) labels[i] = files.get(i).label;
         final boolean[] checked = new boolean[files.size()];
         new AlertDialog.Builder(this)
-            .setTitle("Backups en Descargas (.journal / .json)")
+            .setTitle(I18n.s("Backups en Descargas (.journal / .json)"))
             .setMultiChoiceItems(labels, checked, new DialogInterface.OnMultiChoiceClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which, boolean isChecked) {
                     checked[which] = isChecked;
                 }
             })
-            .setPositiveButton("Cargar", new DialogInterface.OnClickListener() {
+            .setPositiveButton(I18n.s("Cargar"), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     List<Uri> selected = new ArrayList<>();
                     for (int i = 0; i < files.size(); i++) {
@@ -368,18 +368,18 @@ public class BackupActivity extends Activity {
                     }
                     if (selected.isEmpty()) {
                         Toast.makeText(BackupActivity.this,
-                            "Selecciona al menos un backup", Toast.LENGTH_SHORT).show();
+                            I18n.s("Selecciona al menos un backup"), Toast.LENGTH_SHORT).show();
                     } else {
                         loadUriList(selected);
                     }
                 }
             })
-            .setNeutralButton("Otro archivo...", new DialogInterface.OnClickListener() {
+            .setNeutralButton(I18n.s("Otro archivo..."), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     launchSystemPicker();
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(I18n.s("Cancelar"), null)
             .show();
     }
 
@@ -394,7 +394,7 @@ public class BackupActivity extends Activity {
         try {
             startActivityForResult(intent, REQ_SYSTEM_PICKER);
         } catch (Exception e) {
-            Toast.makeText(this, "No se pudo abrir el selector de archivos: " + e,
+            Toast.makeText(this, I18n.s("No se pudo abrir el selector de archivos: ") + e,
                 Toast.LENGTH_LONG).show();
         }
     }
@@ -416,7 +416,7 @@ public class BackupActivity extends Activity {
     private void loadBackupUris(final List<Uri> uris) {
         if (uris == null || uris.isEmpty()) return;
         openBtn.setEnabled(false);
-        statusText.setText("Cargando backups...");
+        statusText.setText(I18n.s("Cargando backups..."));
         executor.execute(new Runnable() {
             @Override public void run() {
                 final List<String> errors = state.loadFromUris(getApplicationContext(), uris);
@@ -426,12 +426,12 @@ public class BackupActivity extends Activity {
                         refreshUi();
                         if (errors.isEmpty()) {
                             Toast.makeText(BackupActivity.this,
-                                "Backups cargados: " + state.backupCount()
-                                    + " · Criaturas: " + state.creatureCount(),
+                                I18n.s("Backups cargados: ") + state.backupCount()
+                                    + I18n.s(" · Criaturas: ") + state.creatureCount(),
                                 Toast.LENGTH_SHORT).show();
                         } else {
                             Toast.makeText(BackupActivity.this,
-                                "Algún backup no se pudo leer: " + errors.get(0),
+                                I18n.s("Algún backup no se pudo leer: ") + errors.get(0),
                                 Toast.LENGTH_LONG).show();
                         }
                     }
@@ -462,41 +462,41 @@ public class BackupActivity extends Activity {
     private void showSendBackupChooser() {
         final List<LoadedBackup> sources = state.getSourcesForRemix();
         if (sources.isEmpty()) {
-            Toast.makeText(this, "No hay backups para enviar", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("No hay backups para enviar"), Toast.LENGTH_SHORT).show();
             return;
         }
         String[] labels = new String[sources.size()];
         for (int i = 0; i < sources.size(); i++) {
             LoadedBackup b = sources.get(i);
-            labels[i] = b.name + " (" + b.creatures.length() + " criaturas)";
+            labels[i] = b.name + " (" + b.creatures.length() + I18n.s(" criaturas)");
         }
         new AlertDialog.Builder(this)
-            .setTitle("Elige el backup a enviar")
+            .setTitle(I18n.s("Elige el backup a enviar"))
             .setItems(labels, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     startSendingBackup(sources.get(which));
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(I18n.s("Cancelar"), null)
             .show();
     }
 
     private void startSendingBackup(final LoadedBackup source) {
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         if (nfcAdapter == null || !nfcAdapter.isEnabled()) {
-            Toast.makeText(this, "Activa NFC para enviar el backup", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("Activa NFC para enviar el backup"), Toast.LENGTH_SHORT).show();
             try { startActivity(new Intent(Settings.ACTION_NFC_SETTINGS)); } catch (Exception ignored) {}
             return;
         }
         final String json = source.root.toString();
         final int generation = ++sendGeneration;
-        statusText.setText("Comprimiendo backup...");
+        statusText.setText(I18n.s("Comprimiendo backup..."));
         executor.execute(new Runnable() {
             @Override public void run() {
                 try {
                     final byte[] compressed = BackupCodec.compress(json);
                     if (compressed.length > 15 * 1024 * 1024) {
-                        throw new Exception("Backup demasiado grande para NFC");
+                        throw new Exception(I18n.s("Backup demasiado grande para NFC"));
                     }
                     final int crc = BackupCodec.crc32(compressed);
                     final int code = 1000 + new java.util.Random().nextInt(9000);
@@ -516,9 +516,9 @@ public class BackupActivity extends Activity {
                             if (generation != sendGeneration || isFinishing() || isDestroyed()) return;
                             refreshUi();
                             new AlertDialog.Builder(BackupActivity.this)
-                                .setTitle("Error")
-                                .setMessage("No se pudo preparar el backup: " + err(e))
-                                .setPositiveButton("OK", null)
+                                .setTitle(I18n.s("Error"))
+                                .setMessage(I18n.s("No se pudo preparar el backup: ") + err(e))
+                                .setPositiveButton(I18n.s("OK"), null)
                                 .show();
                         }
                     });
@@ -532,14 +532,14 @@ public class BackupActivity extends Activity {
             try { sendBackupDialog.dismiss(); } catch (Exception ignored) {}
         }
         sendBackupDialog = new AlertDialog.Builder(this)
-            .setTitle("Enviando backup por NFC")
-            .setMessage("Backup: " + sourceName
-                + "\nComprimido: " + String.format(Locale.US, "%.1f kB", compressedSize / 1024.0)
-                + "\nCódigo de sesión: " + code
-                + "\n\nMantén esta pantalla abierta y acerca el otro Creature Emitter en "
-                + "«Recibir backup NFC». Confirma que el receptor muestra el mismo código.")
+            .setTitle(I18n.s("Enviando backup por NFC"))
+            .setMessage(I18n.s("Backup: ") + sourceName
+                + I18n.s("\nComprimido: ") + String.format(Locale.US, "%.1f kB", compressedSize / 1024.0)
+                + I18n.s("\nCódigo de sesión: ") + code
+                + I18n.s("\n\nMantén esta pantalla abierta y acerca el otro Creature Emitter en ")
+                + I18n.s("«Recibir backup NFC». Confirma que el receptor muestra el mismo código."))
             .setCancelable(false)
-            .setPositiveButton("Detener", new DialogInterface.OnClickListener() {
+            .setPositiveButton(I18n.s("Detener"), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     stopSendingBackup();
                 }
@@ -597,7 +597,7 @@ public class BackupActivity extends Activity {
             if (scanController != null) scanController.startReceiveBackup();
         } else if (!nfcPrompted) {
             nfcPrompted = true;
-            Toast.makeText(this, "Activa NFC para recibir el backup", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.s("Activa NFC para recibir el backup"), Toast.LENGTH_SHORT).show();
             try { startActivity(new Intent(Settings.ACTION_NFC_SETTINGS)); } catch (Exception ignored) {}
         }
     }
@@ -619,7 +619,7 @@ public class BackupActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
                 showBackupPicker();
             } else {
-                Toast.makeText(this, "Permiso de acceso a archivos no concedido",
+                Toast.makeText(this, I18n.s("Permiso de acceso a archivos no concedido"),
                     Toast.LENGTH_SHORT).show();
             }
         }

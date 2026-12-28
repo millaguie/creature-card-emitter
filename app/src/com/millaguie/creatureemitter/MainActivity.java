@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private View buildUi() {
         LinearLayout root = UiChrome.root(this);
         UiChrome.addHeader(this, root, "Creature Emitter",
-            "Elige una sección; dentro de cada pantalla puedes volver con ←");
+            I18n.s("Elige una sección; dentro de cada pantalla puedes volver con ←"));
 
         LinearLayout summary = new LinearLayout(this);
         summary.setOrientation(LinearLayout.VERTICAL);
@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
         quickHeader.setOrientation(LinearLayout.HORIZONTAL);
         quickHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView quickTitle = new TextView(this);
-        quickTitle.setText("Accesos rápidos");
+        quickTitle.setText(I18n.s("Accesos rápidos"));
         quickTitle.setTextSize(16);
         quickTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         quickTitle.setTextColor(Color.parseColor("#111111"));
@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         quickHeader.addView(quickTitle);
         Button configQuick = new Button(this);
-        configQuick.setText("Configurar");
+        configQuick.setText(I18n.s("Configurar"));
         configQuick.setAllCaps(false);
         configQuick.setTextSize(12);
         configQuick.setOnClickListener(new View.OnClickListener() {
@@ -88,25 +88,25 @@ public class MainActivity extends Activity {
         quickLp.setMargins(0, dp(2), 0, dp(8));
         root.addView(quickContainer, quickLp);
 
-        addAction(root, "Emitir por NFC",
-            "Elige una criatura y emítela al instante; o todas una a una.",
+        addAction(root, I18n.s("Emitir por NFC"),
+            I18n.s("Elige una criatura y emítela al instante; o todas una a una."),
             EmitActivity.class);
-        addAction(root, "Almacén local",
-            "Consulta tus criaturas guardadas, importa desde backups y edita creando nuevas.",
+        addAction(root, I18n.s("Almacén local"),
+            I18n.s("Consulta tus criaturas guardadas, importa desde backups y edita creando nuevas."),
             VaultActivity.class);
-        addAction(root, "Tarjetas físicas",
-            "Escanea una tarjeta real con su firma o escribe un duplicado en una NTAG216.",
+        addAction(root, I18n.s("Tarjetas físicas"),
+            I18n.s("Escanea una tarjeta real con su firma o escribe un duplicado en una NTAG216."),
             CardsActivity.class);
-        addAction(root, "Backups y transferencia",
-            "Abre archivos .journal, crea un remix y envía o recibe backups por NFC.",
+        addAction(root, I18n.s("Backups y transferencia"),
+            I18n.s("Abre archivos .journal, crea un remix y envía o recibe backups por NFC."),
             BackupActivity.class);
 
         TextView footer = new TextView(this);
         footer.setTextSize(11);
         footer.setTextColor(Color.parseColor("#777777"));
         footer.setPadding(0, dp(6), 0, 0);
-        footer.setText("La app no tiene permiso de Internet. Los backups contienen secrets y "
-            + "claves de jugador: trátalos como archivos sensibles.");
+        footer.setText(I18n.s("La app no tiene permiso de Internet. Los backups contienen secrets y ")
+            + I18n.s("claves de jugador: trátalos como archivos sensibles."));
         root.addView(footer);
         return root;
     }
@@ -160,16 +160,16 @@ public class MainActivity extends Activity {
     private void refreshUi() {
         CreatureEntry selected = state.getSelectedCreature();
         String selectedLine = selected == null
-            ? "Ninguna criatura seleccionada"
-            : "Seleccionada: " + selected.displayName() + " (" + selected.id + ")"
+            ? I18n.s("Ninguna criatura seleccionada")
+            : I18n.s("Seleccionada: ") + selected.displayName() + " (" + selected.id + ")"
                 + " · " + selected.signatureLabel();
-        String summary = "Backups: " + state.backupCount()
-            + " · Criaturas: " + state.creatureCount()
-            + "\nAlmacén local: " + state.localCount()
-            + " · Firmadas: " + state.countSigned()
+        String summary = I18n.s("Backups: ") + state.backupCount()
+            + I18n.s(" · Criaturas: ") + state.creatureCount()
+            + I18n.s("\nAlmacén local: ") + state.localCount()
+            + I18n.s(" · Firmadas: ") + state.countSigned()
             + "\n" + selectedLine;
         List<String> errors = state.getLoadErrorsSnapshot();
-        if (!errors.isEmpty()) summary += "\nError: " + errors.get(0);
+        if (!errors.isEmpty()) summary += I18n.s("\nError: ") + errors.get(0);
         summaryText.setText(summary);
         refreshQuickActions();
     }
@@ -179,7 +179,7 @@ public class MainActivity extends Activity {
         List<String> keys = QuickActions.load(this);
         if (keys.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("Sin accesos rápidos. Pulsa Configurar para añadir acciones.");
+            empty.setText(I18n.s("Sin accesos rápidos. Pulsa Configurar para añadir acciones."));
             empty.setTextSize(12);
             empty.setTextColor(Color.parseColor("#666666"));
             empty.setPadding(0, dp(4), 0, dp(4));

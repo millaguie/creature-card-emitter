@@ -17,7 +17,8 @@ Android app for Creature Cards. It reads `.journal` backups, manages a local car
 - Edit a creature and save it as a new unsigned card.
 - Send or receive a backup over NFC between two Creature Emitter phones.
 - Configure up to 3 quick actions on the Home screen (default: scan an NFC card).
-- Send the selected creature to a ChameleonUltra over USB OTG (NTAG216 slot upload).
+- Send the selected creature to a ChameleonUltra over USB OTG or Bluetooth LE (NTAG216 slot upload).
+- English and Spanish UI, selected automatically from the Android system locale.
 
 ## Screens
 
@@ -27,7 +28,7 @@ Android app for Creature Cards. It reads `.journal` backups, manages a local car
 - **Tarjetas físicas** — scan a real card or duplicate to NTAG216.
 - **Backups y transferencia** — open backups, create remixes, send/receive backups over NFC.
 
-The current UI text is Spanish. English/Spanish selection from the Android locale is still pending.
+The app follows the Android system language: Spanish when the system locale is Spanish, English otherwise.
 
 ## NFC compatibility
 
@@ -37,6 +38,20 @@ The current UI text is Spanish. English/Spanish selection from the Android local
 | Badge (PN532) | **No** | Yes | Yes |
 
 The badge firmware uses `readNTAG216()` (Type 2 pages). It cannot read Android HCE Type 4 tags. A signed card emitted by the phone works phone-to-phone and is accepted as verified by Creature Journal. Backup cards have no signature, so another phone shows them as unverified unless "Scan unverified cards" is enabled or the 10-tap bypass is used. The badge ignores signatures.
+
+## Problems and limits
+
+- **Phone → badge over NFC does not work.** Android HCE only emulates ISO-DEP Type 4 tags. The badge's PN532 calls `readNTAG216()` and expects Type 2 NTAG216 memory pages. The badge may detect the phone, but the read fails.
+- **To use the badge, the card must be an NTAG216 Type 2.** Use a blank NTAG216 card written by the app, or a ChameleonUltra emulating an NTAG216 slot.
+- **ChameleonUltra always uses a slot.** The device has 8 slots; it cannot emulate a card without loading it into one. The app reads the slots first and shows their type/name; overwriting a used slot asks for confirmation. A slot can be reserved for emulation, or backed up/restored later.
+- **ChameleonUltra needs its own NFC field.** Once the slot is uploaded and active, the Chameleon emulates the card with its own antenna; the badge reads the Chameleon, not the phone. The phone is only used to configure it over USB OTG or BLE.
+- **USB OTG needs a host-capable phone and cable.** The app needs permission to access the USB device. If the device is not found, check the OTG cable and that the Chameleon is connected to the phone, not the computer.
+- **ChameleonUltra over BLE needs Bluetooth permissions.** On Android 12+ the app asks for Nearby devices (Bluetooth scan/connect); on older Android it asks for Location, which Android requires for BLE scanning. Press the Chameleon button to wake it and keep it near the phone while the app scans. The default firmware exposes the Nordic UART Service without pairing; if BLE pairing was enabled on the device, disable it or pair the device first.
+- **ChameleonUltra must be in tag (emulator) mode.** The app switches it to emulator mode, sets the slot to NTAG216, uploads pages 0–230, activates the slot and saves it to flash. The slot stays on the Chameleon so the badge can read it even if the phone disconnects.
+- **Phone-to-phone NFC only verifies signed cards.** The official Creature Journal checks the ECDSA P-192 signature. Backups exported by the official app have zeroed signatures; scanned physical cards keep their signature. Unsigned or invalid cards are still saved by this app, but another phone marks them as unverified unless "Scan unverified cards" or the 10-tap bypass is used.
+- **The badge ignores signatures.** It accepts a Type 2 NTAG216 card with valid NDEF data even if the ECDSA signature is zero or invalid.
+- **Imported backups replace the journal.** In Creature Journal, import replaces all creatures and player data. Export a backup first.
+- **Backups contain secrets and player keys.** Do not share them. NFC backup transfer shows a 4-digit session code; check it matches on both phones before saving.
 
 ## Build
 
@@ -49,7 +64,7 @@ export ANDROID_HOME=$HOME/android-sdk
 
 The APK is written to `build/creature-emitter.apk`.
 
-GitHub Actions builds the APK on every push/PR and uploads it as the `creature-emitter-apk` artifact. Pushing a tag like `v0.0.1` also attaches the APK to a GitHub Release.
+GitHub Actions builds the APK on every push/PR and uploads it as the `creature-emitter-apk` artifact. Pushing a tag like `v0.99.0` also attaches the APK to a GitHub Release.
 
 ## Install
 
@@ -70,4 +85,4 @@ adb install -r build/creature-emitter.apk
 - Exported backup cards have the signature bytes set to zero; scanned cards keep them.
 - A new card created with "Editar y guardar como nueva" is saved unsigned.
 - Importing a backup in Creature Journal replaces the whole journal.
-- `TODO.md` lists pending work: English/Spanish localization, ChameleonUltra USB OTG and BLE integration, and fixes from the adversarial review.
+- `TODO.md` lists any remaining pending work.

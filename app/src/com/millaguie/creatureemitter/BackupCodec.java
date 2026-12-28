@@ -43,7 +43,7 @@ public final class BackupCodec {
             int total = 0;
             while ((n = in.read(buf)) != -1) {
                 total += n;
-                if (total > 16 * 1024 * 1024) throw new Exception("Backup descomprimido demasiado grande");
+                if (total > 16 * 1024 * 1024) throw new Exception(I18n.s("Backup descomprimido demasiado grande"));
                 out.write(buf, 0, n);
             }
         } finally {

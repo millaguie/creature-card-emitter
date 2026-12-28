@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Creature Emitter</string>
-    <string name="remix_title">Backup remix</string>
-    <string name="edit_title">Editar criatura</string>
+    <string name="activity_emit">Emit via NFC</string>
+    <string name="activity_vault">Local vault</string>
+    <string name="activity_cards">Physical cards</string>
+    <string name="activity_backups">Backups and transfer</string>
+    <string name="activity_quick_actions">Quick actions</string>
+    <string name="remix_title">Remix backup</string>
+    <string name="edit_title">Edit creature</string>
     <string name="hce_desc">Expose a Creature Card as NDEF</string>
     <string name="hce_aid_desc">Creature Card NDEF Type 4 Tag</string>
     <string name="hce_backup_desc">Send a backup to another Creature Emitter</string>

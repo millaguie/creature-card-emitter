@@ -1,5 +1,4 @@
 # TODO
 
-- Localize the app into English and Spanish, selecting the language from the Android system locale.
-- Integrate ChameleonUltra BLE (USB OTG is implemented).
-- Re-run the DeepSeek adversarial review after all pending changes.
+- Re-run the DeepSeek adversarial review after the localization, BLE and 0.99.0 version changes.
+- Test ChameleonUltra USB OTG and BLE slot upload with the badge on a physical device.

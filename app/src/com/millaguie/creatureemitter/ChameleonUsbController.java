@@ -60,18 +60,18 @@ public final class ChameleonUsbController {
         public String label() {
             String hf;
             if (hfType == 0 && (hfNick == null || hfNick.isEmpty())) {
-                hf = "HF vacío";
+                hf = I18n.s("HF vacío");
             } else {
                 String typeName = tagTypeName(hfType);
                 hf = "HF: " + (hfNick == null || hfNick.isEmpty() ? typeName : hfNick + " (" + typeName + ")");
             }
-            if (!hfEnabled && hfType != 0) hf += " [desactivado]";
+            if (!hfEnabled && hfType != 0) hf += I18n.s(" [desactivado]");
             String lf = "";
             if (lfType != 0 || (lfNick != null && !lfNick.isEmpty())) {
                 String typeName = tagTypeName(lfType);
                 lf = " · LF: " + (lfNick == null || lfNick.isEmpty() ? typeName : lfNick + " (" + typeName + ")");
             }
-            return "Slot " + slot + (active ? " (activo)" : "") + " · " + hf + lf;
+            return "Slot " + slot + (active ? I18n.s(" (activo)") : "") + " · " + hf + lf;
         }
     }
 
@@ -101,16 +101,16 @@ public final class ChameleonUsbController {
         Log.i(TAG, "upload requested slot=" + slot + " entry="
             + (entry == null ? "null" : entry.id));
         if (entry == null) {
-            fail("Selecciona una criatura primero");
+            fail(I18n.s("Selecciona una criatura primero"));
             return;
         }
         if (usbManager == null) {
-            fail("USB host no disponible");
+            fail(I18n.s("USB host no disponible"));
             return;
         }
         UsbDevice device = findChameleon();
         if (device == null) {
-            fail("ChameleonUltra no encontrado. Conéctalo por USB-C OTG.");
+            fail(I18n.s("ChameleonUltra no encontrado. Conéctalo por USB-C OTG."));
             return;
         }
         Log.i(TAG, "Chameleon found vid=" + Integer.toHexString(device.getVendorId())
@@ -126,12 +126,12 @@ public final class ChameleonUsbController {
 
     public void listSlots() {
         if (usbManager == null) {
-            fail("USB host no disponible");
+            fail(I18n.s("USB host no disponible"));
             return;
         }
         UsbDevice device = findChameleon();
         if (device == null) {
-            fail("ChameleonUltra no encontrado. Conéctalo por USB-C OTG.");
+            fail(I18n.s("ChameleonUltra no encontrado. Conéctalo por USB-C OTG."));
             return;
         }
         if (!usbManager.hasPermission(device)) {
@@ -167,7 +167,7 @@ public final class ChameleonUsbController {
                 pendingAction = 0;
                 pendingEntry = null;
                 if (!granted) {
-                    fail("Permiso USB denegado");
+                    fail(I18n.s("Permiso USB denegado"));
                 } else if (act == 2) {
                     startListSlots(device);
                 } else {
@@ -184,7 +184,7 @@ public final class ChameleonUsbController {
             }
             receiverRegistered = true;
         } catch (Exception e) {
-            fail("No se pudo registrar el receptor USB: " + err(e));
+            fail(I18n.s("No se pudo registrar el receptor USB: ") + err(e));
             return;
         }
         Intent intent = new Intent(ACTION_USB_PERMISSION).setPackage(activity.getPackageName());
@@ -198,15 +198,9 @@ public final class ChameleonUsbController {
         Log.i(TAG, "Starting USB upload");
         final byte[] dump;
         try {
-            byte[] usermem = CardFormat.wrapPayload(entry.card);
-            dump = new byte[924];
-            // Pages 0..3: template header/UID + NTAG216 CC E1 10 6F 00.
-            System.arraycopy(hex("04D84E1A527F23909E480000E1106F00"), 0, dump, 0, 16);
-            System.arraycopy(usermem, 0, dump, 16, 888);
-            // Pages 226..230: NTAG216 config defaults.
-            System.arraycopy(hex("000000BD04000000100500000000000000000000"), 0, dump, 904, 20);
+            dump = buildDump(entry);
         } catch (Exception e) {
-            fail("No se pudo preparar la tarjeta: " + err(e));
+            fail(I18n.s("No se pudo preparar la tarjeta: ") + err(e));
             return;
         }
         final String name = entry.displayName();
@@ -226,13 +220,24 @@ public final class ChameleonUsbController {
                     activity.runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (!activity.isFinishing() && !activity.isDestroyed()) {
-                                listener.onChameleonError("Error Chameleon: " + err(e));
+                                listener.onChameleonError(I18n.s("Error Chameleon: ") + err(e));
                             }
                         }
                     });
                 }
             }
         });
+    }
+
+    static byte[] buildDump(CreatureEntry entry) throws Exception {
+        byte[] usermem = CardFormat.wrapPayload(entry.card);
+        byte[] dump = new byte[924];
+        // Pages 0..3: template header/UID + NTAG216 CC E1 10 6F 00.
+        System.arraycopy(hex("04D84E1A527F23909E480000E1106F00"), 0, dump, 0, 16);
+        System.arraycopy(usermem, 0, dump, 16, 888);
+        // Pages 226..230: NTAG216 config defaults.
+        System.arraycopy(hex("000000BD04000000100500000000000000000000"), 0, dump, 904, 20);
+        return dump;
     }
 
     private static final class Session {
@@ -269,14 +274,14 @@ public final class ChameleonUsbController {
             }
         }
         if (dataInterface == null || outEp == null || inEp == null) {
-            throw new Exception("No se encontraron endpoints CDC bulk");
+            throw new Exception(I18n.s("No se encontraron endpoints CDC bulk"));
         }
         Log.i(TAG, "Using data iface=" + dataInterface.getId()
             + " comm iface=" + (commInterface != null ? commInterface.getId() : -1)
             + " out=" + Integer.toHexString(outEp.getAddress())
             + " in=" + Integer.toHexString(inEp.getAddress()));
         UsbDeviceConnection conn = usbManager.openDevice(device);
-        if (conn == null) throw new Exception("No se pudo abrir el dispositivo USB");
+        if (conn == null) throw new Exception(I18n.s("No se pudo abrir el dispositivo USB"));
         Session session = new Session();
         session.conn = conn;
         session.out = outEp;
@@ -294,7 +299,7 @@ public final class ChameleonUsbController {
             int r2 = conn.controlTransfer(0x21, 0x22, 0x0003, iface, null, 0, 1000);
             Log.i(TAG, "CDC control transfers: lineCoding=" + r1 + " dtr=" + r2);
             if (!conn.claimInterface(dataInterface, true)) {
-                throw new Exception("No se pudo reclamar la interfaz CDC");
+                throw new Exception(I18n.s("No se pudo reclamar la interfaz CDC"));
             }
             Log.i(TAG, "Claimed data interface; starting protocol");
             return session;
@@ -313,7 +318,7 @@ public final class ChameleonUsbController {
 
     private void uploadBlocking(UsbDevice device, byte[] dump, int slot, String name)
             throws Exception {
-        if (slot < 1 || slot > 8) throw new Exception("Slot inválido");
+        if (slot < 1 || slot > 8) throw new Exception(I18n.s("Slot inválido"));
         Session ses = openSession(device);
         try {
             UsbDeviceConnection conn = ses.conn;
@@ -367,7 +372,7 @@ public final class ChameleonUsbController {
                     activity.runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (!activity.isFinishing() && !activity.isDestroyed()) {
-                                listener.onChameleonError("Error leyendo slots: " + err(e));
+                                listener.onChameleonError(I18n.s("Error leyendo slots: ") + err(e));
                             }
                         }
                     });
@@ -432,9 +437,9 @@ public final class ChameleonUsbController {
         }
     }
 
-    private static String tagTypeName(int type) {
+    static String tagTypeName(int type) {
         switch (type) {
-            case 0: return "vacío";
+            case 0: return I18n.s("vacío");
             case 1100: return "NTAG213";
             case 1101: return "NTAG215";
             case 1102: return "NTAG216";
@@ -460,7 +465,7 @@ public final class ChameleonUsbController {
             case 310: return "IDTECK";
             case 3000: return "HF14A_4";
             case 3001: return "SEOS";
-            default: return "tipo " + type;
+            default: return I18n.s("tipo ") + type;
         }
     }
 
@@ -472,7 +477,7 @@ public final class ChameleonUsbController {
         int offset = 0;
         while (offset < frame.length) {
             int n = conn.bulkTransfer(outEp, frame, offset, frame.length - offset, 2000);
-            if (n <= 0) throw new Exception("Error escribiendo USB");
+            if (n <= 0) throw new Exception(I18n.s("Error escribiendo USB"));
             offset += n;
         }
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -482,28 +487,28 @@ public final class ChameleonUsbController {
             int n = conn.bulkTransfer(inEp, chunk, chunk.length, 1000);
             if (n > 0) { buffer.write(chunk, 0, n); Log.d(TAG, "Read chunk=" + n); } else { Log.d(TAG, "bulk read timed out n=" + n); }
             byte[] b = buffer.toByteArray();
-            if (b.length >= 10 && b[0] == 0x11 && lrc(b, 0, 1) == (b[1] & 0xFF)
-                && b.length >= 9 && lrc(b, 0, 8) == (b[8] & 0xFF)) {
-                int len = ((b[6] & 0xFF) << 8) | (b[7] & 0xFF);
-                if (len > 4096) throw new Exception("Respuesta USB demasiado grande");
-                int total = 9 + len + 1;
-                if (b.length >= total) {
-                    if (lrc(b, 0, 9 + len) != (b[9 + len] & 0xFF)) {
-                        throw new Exception("LRC de respuesta USB incorrecto");
-                    }
-                    int status = ((b[4] & 0xFF) << 8) | (b[5] & 0xFF);
-                    Log.i(TAG, "Response cmd=" + (((b[2] & 0xFF) << 8) | (b[3] & 0xFF))
-                        + " status=0x" + Integer.toHexString(status) + " len=" + len);
-                    if (status != 0x68) {
-                        throw new Exception(String.format("Chameleon respondió error 0x%04X", status));
-                    }
-                    byte[] resp = new byte[len];
-                    System.arraycopy(b, 9, resp, 0, len);
-                    return resp;
+            for (int off = 0; off + 10 <= b.length; off++) {
+                if ((b[off] & 0xFF) != 0x11 || (b[off + 1] & 0xFF) != 0xEF) continue;
+                if (lrc(b, off, 1) != (b[off + 1] & 0xFF)) continue;
+                int len = ((b[off + 6] & 0xFF) << 8) | (b[off + 7] & 0xFF);
+                if (len > 4096) continue;
+                int total = 10 + len;
+                if (b.length - off < total) break;
+                if (lrc(b, off, 8) != (b[off + 8] & 0xFF)) continue;
+                if (lrc(b, off, 9 + len) != (b[off + 9 + len] & 0xFF)) continue;
+                int status = ((b[off + 4] & 0xFF) << 8) | (b[off + 5] & 0xFF);
+                int rcmd = ((b[off + 2] & 0xFF) << 8) | (b[off + 3] & 0xFF);
+                Log.i(TAG, "Response cmd=" + rcmd
+                    + " status=0x" + Integer.toHexString(status) + " len=" + len);
+                if (status != 0x68) {
+                    throw new Exception(String.format(I18n.s("Chameleon respondió error 0x%04X"), status));
                 }
+                byte[] resp = new byte[len];
+                System.arraycopy(b, off + 9, resp, 0, len);
+                return resp;
             }
         }
-        throw new Exception("Timeout esperando respuesta del Chameleon");
+        throw new Exception(I18n.s("Timeout esperando respuesta del Chameleon"));
     }
 
     private static byte[] buildFrame(int cmd, byte[] data) {

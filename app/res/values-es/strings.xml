@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Creature Emitter</string>
+    <string name="activity_emit">Emitir por NFC</string>
+    <string name="activity_vault">Almacén local</string>
+    <string name="activity_cards">Tarjetas físicas</string>
+    <string name="activity_backups">Backups y transferencia</string>
+    <string name="activity_quick_actions">Accesos rápidos</string>
+    <string name="remix_title">Backup remix</string>
+    <string name="edit_title">Editar criatura</string>
+    <string name="hce_desc">Exponer una Creature Card como NDEF</string>
+    <string name="hce_aid_desc">Creature Card NDEF Type 4 Tag</string>
+    <string name="hce_backup_desc">Enviar un backup a otro Creature Emitter</string>
+    <string name="hce_backup_aid_desc">Transferencia de backup de Creature Emitter</string>
+</resources>

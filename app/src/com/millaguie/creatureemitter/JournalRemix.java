@@ -33,7 +33,7 @@ public final class JournalRemix {
     public static Result build(List<LoadedBackup> backups, Identity chosen,
                                boolean markNewPending) throws Exception {
         if (backups == null || backups.isEmpty()) {
-            throw new Exception("No hay backups cargados");
+            throw new Exception(I18n.s("No hay backups cargados"));
         }
         long now = System.currentTimeMillis();
 
@@ -180,7 +180,7 @@ public final class JournalRemix {
         root.put("settings", settingsSource != null
             ? deepCopy(settingsSource.settings) : new JSONObject());
 
-        String identityLabel = chosen == null ? "Sin identidad (jugador nuevo)" : chosen.label();
+        String identityLabel = chosen == null ? I18n.s("Sin identidad (jugador nuevo)") : chosen.label();
         return new Result(root, mergedCreatures.length(), newCount, identityLabel);
     }
 

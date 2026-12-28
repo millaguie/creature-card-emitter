@@ -39,24 +39,24 @@ public final class QuickActions {
     }
 
     public static String label(Context context, String key) {
-        if (SCAN_CARD.equals(key)) return "Escanear tarjeta NFC";
-        if (EMIT.equals(key)) return "Emitir por NFC";
-        if (VAULT.equals(key)) return "Almacén local";
-        if (BACKUPS.equals(key)) return "Backups y transferencia";
-        if (REMIX.equals(key)) return "Crear backup remix";
-        if (SEND_BACKUP.equals(key)) return "Enviar backup NFC";
-        if (RECEIVE_BACKUP.equals(key)) return "Recibir backup NFC";
+        if (SCAN_CARD.equals(key)) return I18n.s("Escanear tarjeta NFC");
+        if (EMIT.equals(key)) return I18n.s("Emitir por NFC");
+        if (VAULT.equals(key)) return I18n.s("Almacén local");
+        if (BACKUPS.equals(key)) return I18n.s("Backups y transferencia");
+        if (REMIX.equals(key)) return I18n.s("Crear backup remix");
+        if (SEND_BACKUP.equals(key)) return I18n.s("Enviar backup NFC");
+        if (RECEIVE_BACKUP.equals(key)) return I18n.s("Recibir backup NFC");
         return key;
     }
 
     public static String description(Context context, String key) {
-        if (SCAN_CARD.equals(key)) return "Abre Tarjetas físicas y empieza a escanear una tarjeta.";
-        if (EMIT.equals(key)) return "Abre la pantalla para emitir criaturas por NFC.";
-        if (VAULT.equals(key)) return "Abre el almacén local y la edición de criaturas.";
-        if (BACKUPS.equals(key)) return "Abre backups, remix y transferencia.";
-        if (REMIX.equals(key)) return "Abre directamente el creador de backup remix.";
-        if (SEND_BACKUP.equals(key)) return "Abre el selector para enviar un backup por NFC.";
-        if (RECEIVE_BACKUP.equals(key)) return "Empieza a recibir un backup por NFC.";
+        if (SCAN_CARD.equals(key)) return I18n.s("Abre Tarjetas físicas y empieza a escanear una tarjeta.");
+        if (EMIT.equals(key)) return I18n.s("Abre la pantalla para emitir criaturas por NFC.");
+        if (VAULT.equals(key)) return I18n.s("Abre el almacén local y la edición de criaturas.");
+        if (BACKUPS.equals(key)) return I18n.s("Abre backups, remix y transferencia.");
+        if (REMIX.equals(key)) return I18n.s("Abre directamente el creador de backup remix.");
+        if (SEND_BACKUP.equals(key)) return I18n.s("Abre el selector para enviar un backup por NFC.");
+        if (RECEIVE_BACKUP.equals(key)) return I18n.s("Empieza a recibir un backup por NFC.");
         return "";
     }
 

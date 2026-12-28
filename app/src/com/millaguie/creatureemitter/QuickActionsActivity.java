@@ -34,8 +34,8 @@ public class QuickActionsActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        UiChrome.addHeader(this, root, "Accesos rápidos",
-            "Elige hasta " + QuickActions.MAX_ACTIONS + " acciones para la pantalla de inicio");
+        UiChrome.addHeader(this, root, I18n.s("Accesos rápidos"),
+            I18n.s("Elige hasta ") + QuickActions.MAX_ACTIONS + I18n.s(" acciones para la pantalla de inicio"));
 
         List<String> selected = QuickActions.load(this);
         keys.addAll(QuickActions.allKeys());
@@ -55,7 +55,7 @@ public class QuickActionsActivity extends Activity {
                         buttonView.setChecked(false);
                         updating = false;
                         Toast.makeText(QuickActionsActivity.this,
-                            "Máximo " + QuickActions.MAX_ACTIONS + " accesos rápidos",
+                            I18n.s("Máximo ") + QuickActions.MAX_ACTIONS + I18n.s(" accesos rápidos"),
                             Toast.LENGTH_SHORT).show();
                         return;
                     }
@@ -68,7 +68,7 @@ public class QuickActionsActivity extends Activity {
         }
 
         Button reset = new Button(this);
-        reset.setText("Restablecer (solo Escanear tarjeta NFC)");
+        reset.setText(I18n.s("Restablecer (solo Escanear tarjeta NFC)"));
         reset.setAllCaps(false);
         reset.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -91,7 +91,7 @@ public class QuickActionsActivity extends Activity {
         root.addView(reset, resetLp);
 
         TextView note = new TextView(this);
-        note.setText("Los cambios se guardan automáticamente y se aplican al volver a Inicio.");
+        note.setText(I18n.s("Los cambios se guardan automáticamente y se aplican al volver a Inicio."));
         note.setTextSize(12);
         note.setTextColor(Color.parseColor("#666666"));
         note.setPadding(0, dp(10), 0, 0);
