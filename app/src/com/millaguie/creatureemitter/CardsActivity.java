@@ -22,8 +22,11 @@ import org.json.JSONObject;
 
 /** Screen 3: physical NTAG216 cards — scan (auto-save with signature) and duplicate. */
 public class CardsActivity extends Activity {
+    public static final String EXTRA_START_SCAN = "start_scan";
+
     private AppState state;
     private CardScanController scanController;
+    private boolean startScanOnResume = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private AlertDialog infoDialog;
 
@@ -73,6 +76,11 @@ public class CardsActivity extends Activity {
         state = AppState.get();
         scanController = new CardScanController(this, scanListener);
         setContentView(buildUi());
+        if (savedInstanceState == null && getIntent() != null
+            && getIntent().getBooleanExtra(EXTRA_START_SCAN, false)) {
+            startScanOnResume = true;
+            getIntent().removeExtra(EXTRA_START_SCAN);
+        }
         refreshUi();
     }
 
@@ -223,6 +231,11 @@ public class CardsActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_START_SCAN, false)) {
+            intent.removeExtra(EXTRA_START_SCAN);
+            if (scanController != null) scanController.startScan();
+            return;
+        }
         if (scanController != null) scanController.onNewIntent(intent);
     }
 
@@ -230,6 +243,10 @@ public class CardsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshUi();
+        if (startScanOnResume) {
+            startScanOnResume = false;
+            if (scanController != null) scanController.startScan();
+        }
     }
 
     @Override

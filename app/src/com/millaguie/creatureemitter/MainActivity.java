@@ -8,9 +8,11 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -18,6 +20,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private AppState state;
     private TextView summaryText;
+    private LinearLayout quickContainer;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private final Runnable stateListener = new Runnable() {
@@ -63,6 +66,37 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sumLp.setMargins(0, 0, 0, dp(12));
         root.addView(summary, sumLp);
+
+        LinearLayout quickHeader = new LinearLayout(this);
+        quickHeader.setOrientation(LinearLayout.HORIZONTAL);
+        quickHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView quickTitle = new TextView(this);
+        quickTitle.setText("Accesos rápidos");
+        quickTitle.setTextSize(16);
+        quickTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        quickTitle.setTextColor(Color.parseColor("#111111"));
+        quickTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        quickHeader.addView(quickTitle);
+        Button configQuick = new Button(this);
+        configQuick.setText("Configurar");
+        configQuick.setAllCaps(false);
+        configQuick.setTextSize(12);
+        configQuick.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, QuickActionsActivity.class));
+            }
+        });
+        quickHeader.addView(configQuick, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(quickHeader);
+
+        quickContainer = new LinearLayout(this);
+        quickContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams quickLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        quickLp.setMargins(0, dp(2), 0, dp(8));
+        root.addView(quickContainer, quickLp);
 
         addAction(root, "Emitir por NFC",
             "Elige una criatura y emítela al instante; o todas una a una.",
@@ -144,6 +178,36 @@ public class MainActivity extends Activity {
             + "\nAlmacén local: " + state.localCount()
             + " · Firmadas: " + state.countSigned()
             + "\n" + selectedLine);
+        refreshQuickActions();
+    }
+
+    private void refreshQuickActions() {
+        quickContainer.removeAllViews();
+        List<String> keys = QuickActions.load(this);
+        if (keys.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Sin accesos rápidos. Pulsa Configurar para añadir acciones.");
+            empty.setTextSize(12);
+            empty.setTextColor(Color.parseColor("#666666"));
+            empty.setPadding(0, dp(4), 0, dp(4));
+            quickContainer.addView(empty);
+            return;
+        }
+        for (final String key : keys) {
+            Button button = new Button(this);
+            button.setText(QuickActions.label(this, key));
+            button.setAllCaps(false);
+            button.setTextSize(14);
+            button.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    startActivity(QuickActions.intentFor(MainActivity.this, key));
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, 0, dp(4));
+            quickContainer.addView(button, lp);
+        }
     }
 
     @Override

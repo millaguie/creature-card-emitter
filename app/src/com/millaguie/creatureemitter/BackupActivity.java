@@ -38,8 +38,12 @@ import java.util.concurrent.Executors;
 
 /** Screen 4: open backups, create remixes, send/receive backups over NFC. */
 public class BackupActivity extends Activity {
+    public static final String EXTRA_START_SEND = "start_send";
+    public static final String EXTRA_START_RECEIVE = "start_receive";
     private static final int REQ_SYSTEM_PICKER = 1001;
 
+    private boolean startSendOnResume = false;
+    private boolean startReceiveOnResume = false;
     private AppState state;
     private NfcAdapter nfcAdapter;
     private CardScanController scanController;
@@ -95,6 +99,12 @@ public class BackupActivity extends Activity {
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         scanController = new CardScanController(this, scanListener);
         setContentView(buildUi());
+        if (savedInstanceState == null && getIntent() != null) {
+            if (getIntent().getBooleanExtra(EXTRA_START_SEND, false)) startSendOnResume = true;
+            if (getIntent().getBooleanExtra(EXTRA_START_RECEIVE, false)) startReceiveOnResume = true;
+            getIntent().removeExtra(EXTRA_START_SEND);
+            getIntent().removeExtra(EXTRA_START_RECEIVE);
+        }
         refreshUi();
     }
 
@@ -510,6 +520,16 @@ public class BackupActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_START_SEND, false)) {
+            intent.removeExtra(EXTRA_START_SEND);
+            showSendBackupChooser();
+            return;
+        }
+        if (intent != null && intent.getBooleanExtra(EXTRA_START_RECEIVE, false)) {
+            intent.removeExtra(EXTRA_START_RECEIVE);
+            if (scanController != null) scanController.startReceiveBackup();
+            return;
+        }
         if (scanController != null) scanController.onNewIntent(intent);
     }
 
@@ -519,6 +539,13 @@ public class BackupActivity extends Activity {
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         updatePreferredHceService();
         refreshUi();
+        if (startSendOnResume) {
+            startSendOnResume = false;
+            showSendBackupChooser();
+        } else if (startReceiveOnResume) {
+            startReceiveOnResume = false;
+            if (scanController != null) scanController.startReceiveBackup();
+        }
         if (waitingForStoragePermission) {
             waitingForStoragePermission = false;
             if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {

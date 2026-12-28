@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.millaguie.creatureemitter"
-    android:versionCode="15"
-    android:versionName="2.4">
+    android:versionCode="16"
+    android:versionName="2.5">
 
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
 
@@ -52,6 +52,12 @@
             android:exported="false"
             android:label="Backups y transferencia"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".QuickActionsActivity"
+            android:exported="false"
+            android:label="Accesos rápidos"
             android:screenOrientation="portrait" />
 
         <activity
