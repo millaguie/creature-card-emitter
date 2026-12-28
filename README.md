@@ -48,6 +48,8 @@ export ANDROID_HOME=$HOME/android-sdk
 
 The APK is written to `build/creature-emitter.apk`.
 
+GitHub Actions builds the APK on every push/PR and uploads it as the `creature-emitter-apk` artifact. Pushing a tag like `v0.0.1` also attaches the APK to a GitHub Release.
+
 ## Install
 
 ```sh
