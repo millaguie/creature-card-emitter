@@ -17,6 +17,7 @@ Android app for Creature Cards. It reads `.journal` backups, manages a local car
 - Edit a creature and save it as a new unsigned card.
 - Send or receive a backup over NFC between two Creature Emitter phones.
 - Configure up to 3 quick actions on the Home screen (default: scan an NFC card).
+- Send the selected creature to a ChameleonUltra over USB OTG (NTAG216 slot upload).
 
 ## Screens
 

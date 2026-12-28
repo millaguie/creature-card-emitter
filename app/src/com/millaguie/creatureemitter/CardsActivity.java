@@ -31,6 +31,8 @@ public class CardsActivity extends Activity {
 
     private AppState state;
     private CardScanController scanController;
+    private ChameleonUsbController chameleonUsb;
+    private Button chameleonBtn;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private boolean startScanOnResume = false;
     private boolean nfcPrompted = false;
@@ -91,6 +93,24 @@ public class CardsActivity extends Activity {
         state = AppState.get();
         state.ensureLoaded(getApplicationContext());
         scanController = new CardScanController(this, scanListener);
+        chameleonUsb = new ChameleonUsbController(this, new ChameleonUsbController.Listener() {
+            @Override public void onChameleonSuccess(int slot, String creatureName) {
+                new AlertDialog.Builder(CardsActivity.this)
+                    .setTitle("Chameleon cargado")
+                    .setMessage("«" + creatureName + "» cargada en el slot " + slot
+                        + " como NTAG216.\n\nAcerca el Chameleon al badge en Read Card.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            }
+
+            @Override public void onChameleonError(String message) {
+                new AlertDialog.Builder(CardsActivity.this)
+                    .setTitle("Error Chameleon")
+                    .setMessage(message)
+                    .setPositiveButton("OK", null)
+                    .show();
+            }
+        });
         setContentView(buildUi());
         if (savedInstanceState == null && getIntent() != null
             && getIntent().getBooleanExtra(EXTRA_START_SCAN, false)) {
@@ -178,6 +198,18 @@ public class CardsActivity extends Activity {
         root.addView(duplicateBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        chameleonBtn = new Button(this);
+        chameleonBtn.setText("Enviar a Chameleon (USB OTG)");
+        chameleonBtn.setAllCaps(false);
+        chameleonBtn.setTextSize(16);
+        chameleonBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { chooseChameleonSlot(); }
+        });
+        LinearLayout.LayoutParams chamLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chamLp.setMargins(0, dp(6), 0, 0);
+        root.addView(chameleonBtn, chamLp);
+
         hintText = new TextView(this);
         hintText.setTextSize(12);
         hintText.setTextColor(Color.parseColor("#555555"));
@@ -193,6 +225,27 @@ public class CardsActivity extends Activity {
         return root;
     }
 
+    private void chooseChameleonSlot() {
+        final CreatureEntry selected = state.getSelectedCreature();
+        if (selected == null) {
+            Toast.makeText(this, "Selecciona una criatura primero", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[] {
+            "Slot 1", "Slot 2", "Slot 3", "Slot 4",
+            "Slot 5", "Slot 6", "Slot 7", "Slot 8"
+        };
+        new AlertDialog.Builder(this)
+            .setTitle("Elige el slot del Chameleon (se reemplazará)")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    if (chameleonUsb != null) chameleonUsb.upload(selected, which + 1);
+                }
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
     private void refreshUi() {
         CreatureEntry selected = state.getSelectedCreature();
         if (selected == null) {
@@ -200,6 +253,7 @@ public class CardsActivity extends Activity {
             nameText.setText("Ninguna criatura seleccionada");
             metaText.setText("Elige una en Emitir o escanea una tarjeta");
             duplicateBtn.setEnabled(false);
+            chameleonBtn.setEnabled(false);
         } else {
             spriteView.setImageBitmap(selected.getSpriteBitmap());
             nameText.setText(selected.displayName() + " (" + selected.id + ")");
@@ -207,6 +261,7 @@ public class CardsActivity extends Activity {
                 + " · " + selected.signatureLabel()
                 + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
             duplicateBtn.setEnabled(true);
+            chameleonBtn.setEnabled(true);
         }
     }
 
@@ -290,6 +345,7 @@ public class CardsActivity extends Activity {
     protected void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
         if (scanController != null) scanController.onDestroy();
+        if (chameleonUsb != null) chameleonUsb.onDestroy();
         executor.shutdownNow();
         super.onDestroy();
     }

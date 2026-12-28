@@ -1,0 +1,323 @@
+package com.millaguie.creatureemitter;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.os.Build;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** ChameleonUltra USB host upload: writes a full NTAG216 slot (pages 0..230) over USB CDC. */
+public final class ChameleonUsbController {
+    public interface Listener {
+        void onChameleonSuccess(int slot, String creatureName);
+        void onChameleonError(String message);
+    }
+
+    private static final String TAG = "CreatureEmitterUsb";
+    private static final String ACTION_USB_PERMISSION =
+        "com.millaguie.creatureemitter.USB_PERMISSION";
+    private static final int VID = 0x6868;
+    private static final int PID = 0x8686;
+
+    private final Activity activity;
+    private final Listener listener;
+    private final UsbManager usbManager;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private BroadcastReceiver receiver;
+    private boolean receiverRegistered = false;
+
+    public ChameleonUsbController(Activity activity, Listener listener) {
+        this.activity = activity;
+        this.listener = listener;
+        this.usbManager = (UsbManager) activity.getSystemService(Context.USB_SERVICE);
+    }
+
+    public void upload(CreatureEntry entry, int slot) {
+        if (entry == null) {
+            fail("Selecciona una criatura primero");
+            return;
+        }
+        if (usbManager == null) {
+            fail("USB host no disponible");
+            return;
+        }
+        UsbDevice device = findChameleon();
+        if (device == null) {
+            fail("ChameleonUltra no encontrado. Conéctalo por USB-C OTG.");
+            return;
+        }
+        if (!usbManager.hasPermission(device)) {
+            requestPermission(device, entry, slot);
+            return;
+        }
+        startUpload(device, entry, slot);
+    }
+
+    private UsbDevice findChameleon() {
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (device.getVendorId() == VID && device.getProductId() == PID) return device;
+        }
+        return null;
+    }
+
+    private void requestPermission(final UsbDevice device, final CreatureEntry entry,
+                                   final int slot) {
+        unregisterReceiver();
+        receiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
+                boolean granted = intent.getBooleanExtra(
+                    UsbManager.EXTRA_PERMISSION_GRANTED, false);
+                unregisterReceiver();
+                if (granted) startUpload(device, entry, slot);
+                else fail("Permiso USB denegado");
+            }
+        };
+        IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                activity.registerReceiver(receiver, filter);
+            }
+            receiverRegistered = true;
+        } catch (Exception e) {
+            fail("No se pudo registrar el receptor USB: " + err(e));
+            return;
+        }
+        Intent intent = new Intent(ACTION_USB_PERMISSION).setPackage(activity.getPackageName());
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+        PendingIntent pi = PendingIntent.getBroadcast(activity, 0, intent, flags);
+        usbManager.requestPermission(device, pi);
+    }
+
+    private void startUpload(final UsbDevice device, final CreatureEntry entry, final int slot) {
+        final byte[] dump;
+        try {
+            byte[] usermem = CardFormat.wrapPayload(entry.card);
+            dump = new byte[924];
+            // Pages 0..3: template header/UID + NTAG216 CC E1 10 6F 00.
+            System.arraycopy(hex("04D84E1A527F23909E480000E1106F00"), 0, dump, 0, 16);
+            System.arraycopy(usermem, 0, dump, 16, 888);
+            // Pages 226..230: NTAG216 config defaults.
+            System.arraycopy(hex("000000BD04000000100500000000000000000000"), 0, dump, 904, 20);
+        } catch (Exception e) {
+            fail("No se pudo preparar la tarjeta: " + err(e));
+            return;
+        }
+        final String name = entry.displayName();
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    uploadBlocking(device, dump, slot, name);
+                    activity.runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                listener.onChameleonSuccess(slot, name);
+                            }
+                        }
+                    });
+                } catch (final Exception e) {
+                    Log.e(TAG, "upload failed", e);
+                    activity.runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                listener.onChameleonError("Error Chameleon: " + err(e));
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void uploadBlocking(UsbDevice device, byte[] dump, int slot, String name)
+            throws Exception {
+        if (slot < 1 || slot > 8) throw new Exception("Slot inválido");
+        UsbInterface dataInterface = null;
+        UsbEndpoint outEp = null;
+        UsbEndpoint inEp = null;
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            UsbInterface intf = device.getInterface(i);
+            UsbEndpoint o = null;
+            UsbEndpoint in = null;
+            for (int j = 0; j < intf.getEndpointCount(); j++) {
+                UsbEndpoint ep = intf.getEndpoint(j);
+                if (ep.getType() != UsbConstants.USB_ENDPOINT_XFER_BULK) continue;
+                if (ep.getDirection() == UsbConstants.USB_DIR_OUT) o = ep;
+                else in = ep;
+            }
+            if (o != null && in != null) {
+                dataInterface = intf;
+                outEp = o;
+                inEp = in;
+                break;
+            }
+        }
+        if (dataInterface == null || outEp == null || inEp == null) {
+            throw new Exception("No se encontraron endpoints CDC bulk");
+        }
+        UsbDeviceConnection conn = usbManager.openDevice(device);
+        if (conn == null) throw new Exception("No se pudo abrir el dispositivo USB");
+        try {
+            // CDC ACM line coding (115200 8N1) and DTR/RTS.
+            byte[] lineCoding = new byte[] { 0x00, (byte) 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08 };
+            conn.controlTransfer(0x21, 0x20, 0x0000, 0x0000, lineCoding, 7, 1000);
+            conn.controlTransfer(0x21, 0x22, 0x0003, 0x0000, null, 0, 1000);
+            if (!conn.claimInterface(dataInterface, true)) {
+                throw new Exception("No se pudo reclamar la interfaz CDC");
+            }
+            try {
+                sendCommand(conn, outEp, inEp, 1000, null); // GET_APP_VERSION handshake
+                byte[] slotType = new byte[] {
+                    (byte) (slot - 1), 0x04, 0x4E // NTAG_216 = 1102
+                };
+                sendCommand(conn, outEp, inEp, 1004, slotType); // SET_SLOT_TAG_TYPE
+                sendCommand(conn, outEp, inEp, 1005, slotType); // SET_SLOT_DATA_DEFAULT
+                sendCommand(conn, outEp, inEp, 1006, new byte[] {
+                    (byte) (slot - 1), 2, 1
+                }); // enable HF
+                sendCommand(conn, outEp, inEp, 1003, new byte[] {
+                    (byte) (slot - 1)
+                }); // active slot
+                int totalPages = dump.length / 4;
+                for (int page = 0; page < totalPages; page += 16) {
+                    int count = Math.min(16, totalPages - page);
+                    byte[] data = new byte[2 + count * 4];
+                    data[0] = (byte) page;
+                    data[1] = (byte) count;
+                    System.arraycopy(dump, page * 4, data, 2, count * 4);
+                    sendCommand(conn, outEp, inEp, 4022, data); // WRITE_EMU_PAGE_DATA
+                }
+                byte[] nick = name.getBytes(StandardCharsets.UTF_8);
+                int nickLen = Math.min(32, nick.length);
+                byte[] nickData = new byte[2 + nickLen];
+                nickData[0] = (byte) (slot - 1);
+                nickData[1] = 2;
+                System.arraycopy(nick, 0, nickData, 2, nickLen);
+                try {
+                    sendCommand(conn, outEp, inEp, 1007, nickData); // SET_SLOT_TAG_NICK
+                } catch (Exception ignored) {
+                }
+                sendCommand(conn, outEp, inEp, 1009, null); // SLOT_DATA_CONFIG_SAVE
+            } finally {
+                try { conn.releaseInterface(dataInterface); } catch (Exception ignored) {}
+            }
+        } finally {
+            try { conn.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private byte[] sendCommand(UsbDeviceConnection conn, UsbEndpoint outEp, UsbEndpoint inEp,
+                               int cmd, byte[] data) throws Exception {
+        if (data == null) data = new byte[0];
+        byte[] frame = buildFrame(cmd, data);
+        int offset = 0;
+        while (offset < frame.length) {
+            int n = conn.bulkTransfer(outEp, frame, offset, frame.length - offset, 2000);
+            if (n <= 0) throw new Exception("Error escribiendo USB");
+            offset += n;
+        }
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[4096];
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            int n = conn.bulkTransfer(inEp, chunk, chunk.length, 1000);
+            if (n > 0) buffer.write(chunk, 0, n);
+            byte[] b = buffer.toByteArray();
+            if (b.length >= 10 && b[0] == 0x11 && lrc(b, 0, 1) == (b[1] & 0xFF)
+                && b.length >= 9 && lrc(b, 0, 8) == (b[8] & 0xFF)) {
+                int len = ((b[6] & 0xFF) << 8) | (b[7] & 0xFF);
+                if (len > 4096) throw new Exception("Respuesta USB demasiado grande");
+                int total = 9 + len + 1;
+                if (b.length >= total) {
+                    if (lrc(b, 0, 9 + len) != (b[9 + len] & 0xFF)) {
+                        throw new Exception("LRC de respuesta USB incorrecto");
+                    }
+                    int status = ((b[4] & 0xFF) << 8) | (b[5] & 0xFF);
+                    if (status != 0x68) {
+                        throw new Exception(String.format("Chameleon respondió error 0x%04X", status));
+                    }
+                    byte[] resp = new byte[len];
+                    System.arraycopy(b, 9, resp, 0, len);
+                    return resp;
+                }
+            }
+        }
+        throw new Exception("Timeout esperando respuesta del Chameleon");
+    }
+
+    private static byte[] buildFrame(int cmd, byte[] data) {
+        byte[] frame = new byte[10 + data.length];
+        frame[0] = 0x11;
+        frame[1] = (byte) 0xEF;
+        frame[2] = (byte) ((cmd >> 8) & 0xFF);
+        frame[3] = (byte) (cmd & 0xFF);
+        frame[4] = 0;
+        frame[5] = 0;
+        frame[6] = (byte) ((data.length >> 8) & 0xFF);
+        frame[7] = (byte) (data.length & 0xFF);
+        frame[8] = (byte) lrc(frame, 0, 8);
+        System.arraycopy(data, 0, frame, 9, data.length);
+        frame[9 + data.length] = (byte) lrc(frame, 0, 9 + data.length);
+        return frame;
+    }
+
+    private static int lrc(byte[] data, int off, int len) {
+        int sum = 0;
+        for (int i = 0; i < len; i++) sum = (sum + (data[off + i] & 0xFF)) & 0xFF;
+        return (0x100 - sum) & 0xFF;
+    }
+
+    private static byte[] hex(String s) {
+        int n = s.length() / 2;
+        byte[] out = new byte[n];
+        for (int i = 0; i < n; i++) {
+            out[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+    }
+
+    private void fail(String message) {
+        Log.w(TAG, message);
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    listener.onChameleonError(message);
+                }
+            }
+        });
+    }
+
+    public void onDestroy() {
+        unregisterReceiver();
+        executor.shutdownNow();
+    }
+
+    private void unregisterReceiver() {
+        if (receiverRegistered && receiver != null) {
+            try { activity.unregisterReceiver(receiver); } catch (Exception ignored) {}
+        }
+        receiverRegistered = false;
+        receiver = null;
+    }
+
+    private static String err(Exception e) {
+        return e.getMessage() != null ? e.getMessage() : e.toString();
+    }
+}
