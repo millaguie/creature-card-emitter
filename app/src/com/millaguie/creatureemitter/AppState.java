@@ -412,6 +412,8 @@ public final class AppState {
             rebuildInternal();
             currentCreatureId = entry.id;
             applyCurrentPayload();
+            Log.i(TAG, "Tarjeta escaneada guardada id=" + entry.id + " name=" + entry.displayName()
+                + " local=" + localIds.size());
             notifyListeners();
         } catch (Exception e) {
             Log.w(TAG, "No se pudo guardar la tarjeta escaneada", e);

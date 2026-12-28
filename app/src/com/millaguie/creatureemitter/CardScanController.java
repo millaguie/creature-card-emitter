@@ -12,11 +12,13 @@ import android.nfc.tech.IsoDep;
 import android.nfc.tech.NfcA;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Log;
 import android.widget.Toast;
 
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -29,6 +31,7 @@ public final class CardScanController {
         void onError(String message);
     }
 
+    private static final String TAG = "CreatureEmitterScan";
     private static final int MODE_NONE = 0;
     private static final int MODE_SCAN = 1;
     private static final int MODE_WRITE = 2;
@@ -53,6 +56,7 @@ public final class CardScanController {
 
     public void startScan() {
         if (!ensureNfc() || busy) return;
+        Log.i(TAG, "startScan");
         mode = MODE_SCAN;
         writeUsermem = null;
         writeName = null;
@@ -118,12 +122,19 @@ public final class CardScanController {
     }
 
     public void onNewIntent(Intent intent) {
+        Log.i(TAG, "onNewIntent action=" + (intent == null ? "null" : intent.getAction())
+            + " mode=" + mode + " busy=" + busy + " extras="
+            + (intent == null ? "null" : String.valueOf(intent.getExtras())));
         if (mode == MODE_NONE || busy || intent == null) return;
         String action = intent.getAction();
         if (!NfcAdapter.ACTION_TECH_DISCOVERED.equals(action)
             && !NfcAdapter.ACTION_TAG_DISCOVERED.equals(action)) return;
         Tag tag = intent.getParcelableExtra(NfcAdapter.EXTRA_TAG);
-        if (tag == null) return;
+        if (tag == null) {
+            Log.w(TAG, "Tag extra is null");
+            return;
+        }
+        Log.i(TAG, "Tag techs=" + Arrays.toString(tag.getTechList()));
 
         final int currentMode = mode;
         final byte[] data = writeUsermem;
@@ -229,33 +240,43 @@ public final class CardScanController {
 
     private void scanTag(Tag tag) {
         try {
+            Log.i(TAG, "scanTag: reading pages 4..225");
             byte[] usermem = NfcCardIo.readUserMemory(tag);
+            Log.i(TAG, "scanTag: read " + usermem.length + " bytes");
             byte[] payload = CardFormat.extractPayload(usermem);
+            Log.i(TAG, "scanTag: payload " + payload.length + " bytes");
             final boolean hasSig = !CreatureEntry.hasEmptySignatureStatic(payload);
             final CreatureEntry entry = CreatureEntry.fromRawCard(payload, hasSig, "Tarjeta escaneada");
             if (entry == null) throw new Exception("No se pudo interpretar la criatura");
+            Log.i(TAG, "scanTag: OK id=" + entry.id + " name=" + entry.displayName()
+                + " sig=" + hasSig);
             finishOperation();
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() { listener.onCardScanned(entry, hasSig); }
             });
         } catch (final Exception e) {
+            Log.e(TAG, "scanTag failed", e);
             fail("Error leyendo la tarjeta: " + err(e));
         }
     }
 
     private void writeTag(Tag tag, byte[] data, final String name, final boolean hasSig) {
         try {
+            Log.i(TAG, "writeTag: writing 888 bytes for " + name);
             NfcCardIo.writeUserMemory(tag, data);
+            Log.i(TAG, "writeTag: OK");
             finishOperation();
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() { listener.onDuplicateWritten(name, hasSig); }
             });
         } catch (final Exception e) {
+            Log.e(TAG, "writeTag failed", e);
             fail("Error escribiendo el duplicado: " + err(e));
         }
     }
 
     private void fail(final String message) {
+        Log.w(TAG, "fail: " + message);
         finishOperation();
         activity.runOnUiThread(new Runnable() {
             @Override public void run() { listener.onError(message); }
@@ -274,8 +295,10 @@ public final class CardScanController {
     }
 
     public void onPause() {
-        if (mode != MODE_NONE && !busy) cancelInternal();
-        disableReaderMode();
+        // The NFC dispatch intent can pause and resume the activity just before
+        // onNewIntent() is delivered. Keep the scan/write/receive mode alive until
+        // the tag arrives or the user cancels the wait dialog.
+        if (mode == MODE_NONE && !busy) disableReaderMode();
     }
 
     public void onDestroy() {
