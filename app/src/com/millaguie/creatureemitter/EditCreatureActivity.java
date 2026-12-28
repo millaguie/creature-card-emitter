@@ -86,7 +86,7 @@ public class EditCreatureActivity extends Activity {
         root.addView(typeSpinner, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        eventEdit = addField(root, "Event ID (4 hex)", original.eventIdHex);
+        eventEdit = addField(root, I18n.s("Event ID (4 hex)"), original.eventIdHex);
         eventEdit.setSingleLine(true);
         idEdit = addField(root, I18n.s("Nuevo Creature ID (4 hex, debe ser nuevo)"), generateNewId());
         idEdit.setSingleLine(true);

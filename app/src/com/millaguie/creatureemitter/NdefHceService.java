@@ -92,7 +92,7 @@ public class NdefHceService extends HostApduService {
         if (le == 0) le = 256;
         if (offset >= file.length) return sw(0x6B00);
 
-        int n = Math.min(le, file.length - offset);
+        int n = Math.min(Math.min(le, file.length - offset), 253);
         byte[] response = new byte[n + 2];
         System.arraycopy(file, offset, response, 0, n);
         response[n] = (byte) 0x90;

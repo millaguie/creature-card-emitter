@@ -48,8 +48,12 @@ public final class LoadedBackup {
 
     public static LoadedBackup parse(String uriString, String name, String text) throws Exception {
         JSONObject root = new JSONObject(text);
-        if (root.optJSONObject("creatures") == null) {
+        JSONObject creaturesObj = root.optJSONObject("creatures");
+        if (creaturesObj == null) {
             throw new Exception(I18n.s("no contiene un objeto 'creatures' (formato journal v6)"));
+        }
+        if (creaturesObj.length() > 20000) {
+            throw new Exception(I18n.s("El backup tiene demasiadas criaturas"));
         }
         int version = root.optInt("version", 6);
         if (version > 6) throw new Exception(I18n.s("versión de journal no soportada: ") + version);

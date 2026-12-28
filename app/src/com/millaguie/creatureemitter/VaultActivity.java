@@ -52,7 +52,9 @@ public class VaultActivity extends Activity {
     private final Runnable stateListener = new Runnable() {
         @Override public void run() {
             runOnUiThread(new Runnable() {
-                @Override public void run() { refreshUi(); }
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed()) refreshUi();
+                }
             });
         }
     };
@@ -294,6 +296,13 @@ public class VaultActivity extends Activity {
                 final int added = state.importIdsToLocal(getApplicationContext(), ids);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (added < 0) {
+                            Toast.makeText(VaultActivity.this,
+                                I18n.s("No se pudo guardar en almacén local"),
+                                Toast.LENGTH_LONG).show();
+                            return;
+                        }
                         Toast.makeText(VaultActivity.this, added > 0
                                 ? "«" + name + I18n.s("» importada al almacén local")
                                 : "«" + name + I18n.s("» ya estaba en el almacén local"),
@@ -314,6 +323,13 @@ public class VaultActivity extends Activity {
                 final int added = state.importAllToLocal(getApplicationContext());
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (added < 0) {
+                            Toast.makeText(VaultActivity.this,
+                                I18n.s("No se pudo guardar en almacén local"),
+                                Toast.LENGTH_LONG).show();
+                            return;
+                        }
                         Toast.makeText(VaultActivity.this, added > 0
                                 ? I18n.s("Importadas ") + added + I18n.s(" criaturas al almacén local")
                                 : I18n.s("Todas las criaturas ya estaban en el almacén local"),

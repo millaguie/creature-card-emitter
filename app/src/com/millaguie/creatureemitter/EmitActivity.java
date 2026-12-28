@@ -58,7 +58,9 @@ public class EmitActivity extends Activity {
     private final Runnable stateListener = new Runnable() {
         @Override public void run() {
             runOnUiThread(new Runnable() {
-                @Override public void run() { refreshUi(); }
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed()) refreshUi();
+                }
             });
         }
     };
@@ -67,6 +69,7 @@ public class EmitActivity extends Activity {
         @Override public void onCardDeactivated(int reason, boolean wasRead) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
                     if (wasRead && state.queueMode) {
                         boolean moved = advanceDisplayed(1);
                         if (!moved) {

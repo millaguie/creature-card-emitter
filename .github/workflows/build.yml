@@ -31,9 +31,19 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Build debug APK
+      - name: Build APK
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
         run: |
           chmod +x build.sh
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            mkdir -p build
+            printf '%s' "$RELEASE_KEYSTORE_B64" | base64 -d > build/release.keystore
+            export RELEASE_KEYSTORE=build/release.keystore
+          fi
           export ANDROID_HOME="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           ./build.sh
 

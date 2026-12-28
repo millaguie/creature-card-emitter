@@ -7,6 +7,7 @@ import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 
 /** One creature parsed from a journal backup or a physical NFC card. */
 public final class CreatureEntry {
@@ -77,8 +78,9 @@ public final class CreatureEntry {
             String eventHex = String.format("%04X", eventId);
             String cardId = String.format("%04X",
                 ((card[3] & 0xFF) << 8) | (card[4] & 0xFF));
-            String id = (key != null && !key.trim().isEmpty())
-                ? key.trim().toUpperCase() : cardId;
+            String keyNorm = key != null ? key.trim().toUpperCase(Locale.ROOT) : "";
+            if (!keyNorm.isEmpty() && !keyNorm.equals(cardId)) return null;
+            String id = cardId;
 
             String name = decode6Bit(card, 731, 18, 24);
             String t1 = decode6Bit(card, 749, 12, 16);

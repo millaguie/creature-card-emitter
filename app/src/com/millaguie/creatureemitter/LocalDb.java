@@ -117,8 +117,9 @@ public final class LocalDb extends SQLiteOpenHelper {
         cv.put("card", card);
         cv.put("verified", verified ? 1 : 0);
         cv.put("updated_at", System.currentTimeMillis());
-        getWritableDatabase().insertWithOnConflict("cards", null, cv,
+        long row = getWritableDatabase().insertWithOnConflict("cards", null, cv,
             SQLiteDatabase.CONFLICT_REPLACE);
+        if (row == -1) throw new RuntimeException("Could not write card");
     }
 
     /** entries: id -> { "card": base64, "verified": bool }. */
@@ -140,7 +141,9 @@ public final class LocalDb extends SQLiteOpenHelper {
                 cv.put("card", card);
                 cv.put("verified", e.optBoolean("verified", false) ? 1 : 0);
                 cv.put("updated_at", System.currentTimeMillis());
-                db.insertWithOnConflict("cards", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+                long row = db.insertWithOnConflict("cards", null, cv,
+                    SQLiteDatabase.CONFLICT_REPLACE);
+                if (row == -1) throw new RuntimeException("Could not write card");
             }
             db.setTransactionSuccessful();
         } finally {
@@ -182,8 +185,9 @@ public final class LocalDb extends SQLiteOpenHelper {
         cv.put("identity_key", key);
         cv.put("custom_name", customName == null ? "" : customName);
         cv.put("player_json", player != null ? player.toString() : "{}");
-        getWritableDatabase().insertWithOnConflict("identities", null, cv,
+        long row = getWritableDatabase().insertWithOnConflict("identities", null, cv,
             SQLiteDatabase.CONFLICT_REPLACE);
+        if (row == -1) throw new RuntimeException("Could not write identity");
     }
 
     public void saveIdentities(JSONObject identities) {
@@ -202,7 +206,9 @@ public final class LocalDb extends SQLiteOpenHelper {
                 cv.put("identity_key", key);
                 cv.put("custom_name", stored.optString("name", ""));
                 cv.put("player_json", player.toString());
-                db.insertWithOnConflict("identities", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+                long row = db.insertWithOnConflict("identities", null, cv,
+                    SQLiteDatabase.CONFLICT_REPLACE);
+                if (row == -1) throw new RuntimeException("Could not write identity");
             }
             db.setTransactionSuccessful();
         } finally {

@@ -64,12 +64,13 @@ public class CardsActivity extends Activity {
         @Override public void onCardScanned(final CreatureEntry entry, boolean hasSignature) {
             executor.execute(new Runnable() {
                 @Override public void run() {
-                    state.addScannedCard(getApplicationContext(), entry);
+                    final boolean saved = state.addScannedCard(getApplicationContext(), entry);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
                             state.selectCreature(entry.id);
                             refreshUi();
-                            showScanInfoBriefly(entry);
+                            showScanInfoBriefly(entry, saved);
                         }
                     });
                 }
@@ -127,6 +128,29 @@ public class CardsActivity extends Activity {
 
             @Override public void onChameleonSlots(List<ChameleonUsbController.SlotInfo> slots) {
                 showChameleonSlots(slots);
+            }
+
+            @Override public void onChameleonBleDevice(String name, String address) {
+                new AlertDialog.Builder(CardsActivity.this)
+                    .setTitle(I18n.s("¿Conectar con este Chameleon?"))
+                    .setMessage(I18n.s("Dispositivo Bluetooth: ") + name
+                        + (address == null || address.isEmpty() ? "" : "\n" + address))
+                    .setPositiveButton(I18n.s("Conectar"), new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            if (chameleonBle != null) chameleonBle.approveDevice(true);
+                        }
+                    })
+                    .setNegativeButton(I18n.s("Cancelar"), new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            if (chameleonBle != null) chameleonBle.approveDevice(false);
+                        }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        @Override public void onCancel(DialogInterface dialog) {
+                            if (chameleonBle != null) chameleonBle.approveDevice(false);
+                        }
+                    })
+                    .show();
             }
 
             @Override public void onChameleonError(String message) {
@@ -260,6 +284,7 @@ public class CardsActivity extends Activity {
     }
 
     private void showChameleonSuccess(int slot, String creatureName) {
+        if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this)
             .setTitle(I18n.s("Chameleon cargado"))
             .setMessage("«" + creatureName + I18n.s("» cargada en el slot ") + slot
@@ -269,6 +294,7 @@ public class CardsActivity extends Activity {
     }
 
     private void showChameleonError(String message) {
+        if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this)
             .setTitle(I18n.s("Error Chameleon"))
             .setMessage(message)
@@ -361,6 +387,7 @@ public class CardsActivity extends Activity {
     }
 
     private void showChameleonSlots(final List<ChameleonUsbController.SlotInfo> slots) {
+        if (isFinishing() || isDestroyed()) return;
         final CreatureEntry selected = state.getSelectedCreature();
         if (selected == null) return;
         String[] labels = new String[slots.size()];
@@ -370,7 +397,7 @@ public class CardsActivity extends Activity {
             .setItems(labels, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
                     final ChameleonUsbController.SlotInfo slot = slots.get(which);
-                    if (slot.hasHfContent()) {
+                    if (slot.hasAnyContent()) {
                         new AlertDialog.Builder(CardsActivity.this)
                             .setTitle(I18n.s("Reemplazar slot ") + slot.slot + "?")
                             .setMessage(slot.label() + I18n.s("\n\nSe reemplazará su contenido por «")
@@ -412,7 +439,8 @@ public class CardsActivity extends Activity {
         }
     }
 
-    private void showScanInfoBriefly(final CreatureEntry entry) {
+    private void showScanInfoBriefly(final CreatureEntry entry, boolean saved) {
+        if (isFinishing() || isDestroyed()) return;
         if (infoDialog != null) {
             try { infoDialog.dismiss(); } catch (Exception ignored) {}
             infoDialog = null;
@@ -422,7 +450,8 @@ public class CardsActivity extends Activity {
             + I18n.s(" · Evento: ") + entry.eventIdHex
             + I18n.s("\nTraits: ") + entry.trait1 + " / " + entry.trait2 + " / " + entry.trait3
             + I18n.s("\nFirma: ") + entry.signatureLabel()
-            + I18n.s("\n\nGuardada automáticamente en el almacén local.");
+            + (saved ? I18n.s("\n\nGuardada automáticamente en el almacén local.")
+                     : I18n.s("\n\nNo se pudo guardar en el almacén local."));
         final AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle(I18n.s("Tarjeta leída"))
             .setMessage(message)

@@ -36,6 +36,7 @@ public final class ChameleonBleController {
     public interface Listener {
         void onChameleonSuccess(int slot, String creatureName);
         void onChameleonSlots(List<ChameleonUsbController.SlotInfo> slots);
+        void onChameleonBleDevice(String name, String address);
         void onChameleonError(String message);
     }
 
@@ -51,6 +52,8 @@ public final class ChameleonBleController {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile BluetoothGatt activeGatt;
+    private volatile CountDownLatch deviceDecisionLatch;
+    private volatile boolean deviceDecisionApproved;
 
     public ChameleonBleController(Activity activity, Listener listener) {
         this.activity = activity;
@@ -103,6 +106,12 @@ public final class ChameleonBleController {
         });
     }
 
+    public void approveDevice(boolean approved) {
+        deviceDecisionApproved = approved;
+        CountDownLatch l = deviceDecisionLatch;
+        if (l != null) l.countDown();
+    }
+
     private void uploadBlocking(byte[] dump, int slot, String name) throws Exception {
         if (slot < 1 || slot > 8) throw new Exception(I18n.s("Slot inválido"));
         GattSession s = openSession();
@@ -112,7 +121,8 @@ public final class ChameleonBleController {
             byte[] slotType = new byte[] { (byte) (slot - 1), 0x04, 0x4E }; // NTAG_216
             sendCommand(s, 1004, slotType); // SET_SLOT_TAG_TYPE
             sendCommand(s, 1005, slotType); // SET_SLOT_DATA_DEFAULT
-            sendCommand(s, 1006, new byte[] { (byte) (slot - 1), 2, 1 }); // SET_SLOT_ENABLE
+            sendCommand(s, 1006, new byte[] { (byte) (slot - 1), 2, 1 }); // HF on
+            sendCommand(s, 1006, new byte[] { (byte) (slot - 1), 1, 0 }); // LF off
             sendCommand(s, 1003, new byte[] { (byte) (slot - 1) }); // SET_ACTIVE_SLOT
             int totalPages = dump.length / 4;
             for (int page = 0; page < totalPages; page += 16) {
@@ -250,22 +260,44 @@ public final class ChameleonBleController {
             }
         };
         final BluetoothGatt[] holder = new BluetoothGatt[1];
+        final Throwable[] createError = new Throwable[1];
+        final boolean[] connectCancelled = new boolean[] { false };
         final CountDownLatch created = new CountDownLatch(1);
         mainHandler.post(new Runnable() {
             @Override public void run() {
                 try {
+                    BluetoothGatt g;
                     if (Build.VERSION.SDK_INT >= 23) {
-                        holder[0] = device.connectGatt(activity.getApplicationContext(), false, cb,
+                        g = device.connectGatt(activity.getApplicationContext(), false, cb,
                             BluetoothDevice.TRANSPORT_LE);
                     } else {
-                        holder[0] = device.connectGatt(activity.getApplicationContext(), false, cb);
+                        g = device.connectGatt(activity.getApplicationContext(), false, cb);
                     }
+                    if (connectCancelled[0]) {
+                        if (g != null) { try { g.close(); } catch (Exception ignored) {} }
+                    } else {
+                        holder[0] = g;
+                    }
+                } catch (Throwable t) {
+                    createError[0] = t;
                 } finally {
                     created.countDown();
                 }
             }
         });
-        if (!created.await(3, TimeUnit.SECONDS)) {
+        boolean createdOk;
+        try {
+            createdOk = created.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException ie) {
+            connectCancelled[0] = true;
+            throw ie;
+        }
+        if (!createdOk) {
+            connectCancelled[0] = true;
+            throw new Exception(I18n.s("No se pudo iniciar la conexión BLE."));
+        }
+        if (createError[0] != null) {
+            Log.w(TAG, "connectGatt failed", createError[0]);
             throw new Exception(I18n.s("No se pudo iniciar la conexión BLE."));
         }
         s.gatt = holder[0];
@@ -305,6 +337,10 @@ public final class ChameleonBleController {
                 || s.notifyStatus != BluetoothGatt.GATT_SUCCESS) {
                 throw new Exception(I18n.s("No se pudo activar las notificaciones BLE"));
             }
+            byte[] model = sendCommand(s, 1033, null); // GET_DEVICE_MODEL
+            if (model.length < 1 || (model[0] != 0 && model[0] != 1)) {
+                throw new Exception(I18n.s("El dispositivo Bluetooth no es un ChameleonUltra/Lite"));
+            }
             return s;
         } catch (Exception e) {
             closeSession(s);
@@ -336,25 +372,29 @@ public final class ChameleonBleController {
         if (scanner == null) throw new Exception(I18n.s("No se pudo iniciar la búsqueda Bluetooth."));
         final CountDownLatch latch = new CountDownLatch(1);
         final BluetoothDevice[] found = new BluetoothDevice[1];
+        final String[] foundName = new String[1];
         final int[] scanError = new int[1];
         final ScanCallback cb = new ScanCallback() {
             @Override public void onScanResult(int callbackType, ScanResult result) {
                 if (found[0] != null) return;
                 String name = result.getScanRecord() != null
                     ? result.getScanRecord().getDeviceName() : null;
-                boolean match = name != null
-                    && (name.equals("ChameleonUltra") || name.startsWith("Chameleon"));
-                if (!match && result.getScanRecord() != null
+                if (name == null || !name.startsWith("Chameleon")) return;
+                boolean hasNus = false;
+                if (result.getScanRecord() != null
                     && result.getScanRecord().getServiceUuids() != null) {
                     for (ParcelUuid u : result.getScanRecord().getServiceUuids()) {
-                        if (NUS_SERVICE.equals(u.getUuid())) { match = true; break; }
+                        if (NUS_SERVICE.equals(u.getUuid())) { hasNus = true; break; }
                     }
                 }
-                if (match) {
-                    Log.i(TAG, "Found BLE device name=" + name);
-                    found[0] = result.getDevice();
-                    latch.countDown();
+                if (!hasNus) {
+                    Log.w(TAG, "Ignoring Chameleon-named device without NUS service UUID");
+                    return;
                 }
+                Log.i(TAG, "Found BLE device name=" + name);
+                found[0] = result.getDevice();
+                foundName[0] = name;
+                latch.countDown();
             }
 
             @Override public void onScanFailed(int errorCode) {
@@ -393,6 +433,36 @@ public final class ChameleonBleController {
                     + " (" + scanError[0] + ")");
             }
             throw new Exception(I18n.s("ChameleonUltra no encontrado. Actívalo y acércalo al móvil."));
+        }
+        String address = "";
+        try { address = found[0].getAddress(); } catch (Exception ignored) {}
+        final String devName = foundName[0] != null ? foundName[0] : "Chameleon";
+        final String devAddress = address;
+        deviceDecisionApproved = false;
+        final CountDownLatch decision = new CountDownLatch(1);
+        deviceDecisionLatch = decision;
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    approveDevice(false);
+                } else {
+                    listener.onChameleonBleDevice(devName, devAddress);
+                }
+            }
+        });
+        boolean decided;
+        try {
+            decided = decision.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException ie) {
+            throw ie;
+        } finally {
+            deviceDecisionLatch = null;
+        }
+        if (!decided) {
+            throw new Exception(I18n.s("Tiempo agotado confirmando el dispositivo Bluetooth"));
+        }
+        if (!deviceDecisionApproved) {
+            throw new Exception(I18n.s("Conexión Bluetooth cancelada"));
         }
         return found[0];
     }
@@ -515,6 +585,7 @@ public final class ChameleonBleController {
     }
 
     public void onDestroy() {
+        approveDevice(false);
         BluetoothGatt g = activeGatt;
         activeGatt = null;
         if (g != null) {

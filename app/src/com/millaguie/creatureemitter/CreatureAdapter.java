@@ -100,8 +100,8 @@ public final class CreatureAdapter extends BaseAdapter {
         h.title.setText(c.displayName());
         h.subtitle.setText(I18n.s("ID ") + c.id + " · " + c.typeName + I18n.s(" · Evento ") + c.eventIdHex
             + " · " + c.signatureLabel()
-            + (c.getSecret().isEmpty() ? "" : " · secret ✓")
-            + (localIds.contains(c.id) ? " · LOCAL" : ""));
+            + (c.getSecret().isEmpty() ? "" : I18n.s(" · secret ✓"))
+            + (localIds.contains(c.id) ? I18n.s(" · LOCAL") : ""));
         h.sprite.setImageBitmap(c.getSpriteBitmap());
         h.row.setBackgroundColor(c.id.equals(selectedId)
             ? Color.parseColor("#DCEBFF") : Color.TRANSPARENT);

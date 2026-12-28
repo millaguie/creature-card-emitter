@@ -42,9 +42,11 @@ public final class CardScanController {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private NfcAdapter nfcAdapter;
-    private int mode = MODE_NONE;
-    private boolean busy = false;
+    private volatile int mode = MODE_NONE;
+    private volatile boolean busy = false;
     private volatile boolean cancelled = false;
+    private volatile int receiveCode = 0;
+    private volatile IsoDep activeIso;
     private AlertDialog waitDialog;
     private byte[] writeUsermem;
     private String writeName;
@@ -69,9 +71,10 @@ public final class CardScanController {
             + I18n.s("Se leerán los 888 bytes de memoria de usuario, incluida la firma de 48 bytes."));
     }
 
-    public void startReceiveBackup() {
+    public void startReceiveBackup(int code) {
         if (!ensureNfc() || busy) return;
         cancelled = false;
+        receiveCode = code;
         mode = MODE_RECEIVE;
         writeUsermem = null;
         writeName = null;
@@ -177,6 +180,7 @@ public final class CardScanController {
             fail(I18n.s("Error recibiendo backup: la etiqueta no es IsoDep"));
             return;
         }
+        activeIso = iso;
         try {
             iso.connect();
             iso.setTimeout(5000);
@@ -186,6 +190,18 @@ public final class CardScanController {
                 BackupCodec.AID[3], BackupCodec.AID[4], BackupCodec.AID[5]
             };
             checkSw(iso.transceive(select), "SELECT AID");
+            int code = receiveCode;
+            byte[] auth = new byte[] {
+                (byte) 0x80, (byte) BackupCodec.INS_AUTH, 0x00, 0x00, 0x04,
+                (byte) ((code >> 24) & 0xFF), (byte) ((code >> 16) & 0xFF),
+                (byte) ((code >> 8) & 0xFF), (byte) (code & 0xFF)
+            };
+            try {
+                checkSw(iso.transceive(auth), "AUTH");
+            } catch (Exception authErr) {
+                if (cancelled) throw authErr;
+                throw new Exception(I18n.s("Código de sesión incorrecto o emisor no autorizado"));
+            }
             byte[] meta = iso.transceive(new byte[] {
                 (byte) 0x80, (byte) BackupCodec.INS_GET_META, 0x00, 0x00,
                 (byte) BackupCodec.META_LEN
@@ -193,17 +209,20 @@ public final class CardScanController {
             checkSw(meta, "GET_META");
             if (meta.length < BackupCodec.META_LEN + 2) throw new Exception(I18n.s("Metadatos incompletos"));
             int version = meta[0] & 0xFF;
-            if (version != 1) throw new Exception(I18n.s("Versión de protocolo no soportada: ") + version);
+            if (version != BackupCodec.PROTOCOL_VERSION) {
+                throw new Exception(I18n.s("Versión de protocolo no soportada: ") + version);
+            }
             int len = ((meta[1] & 0xFF) << 24) | ((meta[2] & 0xFF) << 16)
                 | ((meta[3] & 0xFF) << 8) | (meta[4] & 0xFF);
             int crc = ((meta[5] & 0xFF) << 24) | ((meta[6] & 0xFF) << 16)
                 | ((meta[7] & 0xFF) << 8) | (meta[8] & 0xFF);
-            final int sessionCode = ((meta[9] & 0xFF) << 8) | (meta[10] & 0xFF);
+            final int sessionCode = code;
             if (len <= 0 || len > 15 * 1024 * 1024) throw new Exception(I18n.s("Tamaño inválido: ") + len);
             int chunks = (len + BackupCodec.CHUNK_SIZE - 1) / BackupCodec.CHUNK_SIZE;
             if (chunks > 65535) throw new Exception(I18n.s("Backup demasiado grande"));
             ByteArrayOutputStream out = new ByteArrayOutputStream(len);
             for (int idx = 0; idx < chunks; idx++) {
+                if (cancelled) throw new Exception(I18n.s("Operación cancelada"));
                 byte[] cmd = new byte[] {
                     (byte) 0x80, (byte) BackupCodec.INS_READ_CHUNK,
                     (byte) ((idx >> 8) & 0xFF), (byte) (idx & 0xFF),
@@ -213,6 +232,11 @@ public final class CardScanController {
                 checkSw(resp, "READ_CHUNK " + idx);
                 int n = resp.length - 2;
                 if (n <= 0) throw new Exception(I18n.s("Chunk vacío en ") + idx);
+                if (n > BackupCodec.CHUNK_SIZE) throw new Exception(I18n.s("Chunk inválido en ") + idx);
+                if (out.size() + n > len) {
+                    throw new Exception(I18n.s("Tamaño recibido distinto: ")
+                        + (out.size() + n) + " != " + len);
+                }
                 out.write(resp, 0, n);
             }
             byte[] compressed = out.toByteArray();
@@ -248,6 +272,7 @@ public final class CardScanController {
         } catch (final Exception e) {
             fail(I18n.s("Error recibiendo backup: ") + err(e));
         } finally {
+            activeIso = null;
             try { iso.close(); } catch (Exception ignored) {}
         }
     }
@@ -264,7 +289,7 @@ public final class CardScanController {
     private void scanTag(Tag tag) {
         try {
             Log.i(TAG, "scanTag: reading pages 4..225");
-            byte[] usermem = NfcCardIo.readUserMemory(tag);
+            byte[] usermem = NfcCardIo.readUserMemory(tag, cancelCheck());
             Log.i(TAG, "scanTag: read " + usermem.length + " bytes");
             byte[] payload = CardFormat.extractPayload(usermem);
             Log.i(TAG, "scanTag: payload " + payload.length + " bytes");
@@ -290,7 +315,7 @@ public final class CardScanController {
     private void writeTag(Tag tag, byte[] data, final String name, final boolean hasSig) {
         try {
             Log.i(TAG, "writeTag: writing 888 bytes for " + name);
-            NfcCardIo.writeUserMemory(tag, data);
+            NfcCardIo.writeUserMemory(tag, data, cancelCheck());
             Log.i(TAG, "writeTag: OK");
             if (!shouldDeliver()) return;
             finishOperation();
@@ -303,6 +328,12 @@ public final class CardScanController {
             Log.e(TAG, "writeTag failed", e);
             fail(I18n.s("Error escribiendo el duplicado: ") + err(e));
         }
+    }
+
+    private NfcCardIo.CancelCheck cancelCheck() {
+        return new NfcCardIo.CancelCheck() {
+            @Override public boolean isCancelled() { return cancelled; }
+        };
     }
 
     private boolean shouldDeliver() {
@@ -330,9 +361,11 @@ public final class CardScanController {
         writeUsermem = null;
         writeName = null;
         writeHasSignature = false;
-        disableReaderMode();
         activity.runOnUiThread(new Runnable() {
-            @Override public void run() { dismissWaitDialog(); }
+            @Override public void run() {
+                disableReaderMode();
+                dismissWaitDialog();
+            }
         });
     }
 
@@ -344,6 +377,12 @@ public final class CardScanController {
     }
 
     public void onDestroy() {
+        cancelled = true;
+        IsoDep iso = activeIso;
+        activeIso = null;
+        if (iso != null) {
+            try { iso.close(); } catch (Exception ignored) {}
+        }
         dismissWaitDialog();
         disableReaderMode();
         executor.shutdownNow();
@@ -351,6 +390,11 @@ public final class CardScanController {
 
     private void cancelInternal() {
         cancelled = true;
+        IsoDep iso = activeIso;
+        activeIso = null;
+        if (iso != null) {
+            try { iso.close(); } catch (Exception ignored) {}
+        }
         dismissWaitDialog();
         mode = MODE_NONE;
         busy = false;

@@ -55,6 +55,7 @@ public final class AppState {
     public boolean queueMode = false;
 
     private boolean loaded = false;
+    private boolean loading = false;
     private List<CreatureEntry> sortedCache;
     private final List<Runnable> listeners = new ArrayList<>();
     private JSONObject localCreatures = new JSONObject();
@@ -66,8 +67,37 @@ public final class AppState {
     /** Loads persisted backups, local vault and identities once per process. */
     public synchronized void ensureLoaded(Context context) {
         if (loaded) return;
-        loaded = true;
-        reloadFromPrefs(context);
+        if (loading) {
+            while (loading) {
+                try { wait(); } catch (InterruptedException ignored) {}
+            }
+            if (loaded) return;
+        }
+        loading = true;
+        try {
+            reloadFromPrefs(context);
+            loaded = true;
+        } finally {
+            loading = false;
+            notifyAll();
+        }
+    }
+
+    /** Loads persisted state on a background thread and invokes onDone on that thread. */
+    public void ensureLoadedAsync(final Context context, final Runnable onDone) {
+        synchronized (this) {
+            if (loaded) {
+                if (onDone != null) onDone.run();
+                return;
+            }
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                ensureLoaded(context.getApplicationContext());
+                if (onDone != null) onDone.run();
+            }
+        }, "CreatureEmitterLoad");
+        t.start();
     }
 
     public synchronized List<LoadedBackup> getBackupsSnapshot() {
@@ -389,7 +419,7 @@ public final class AppState {
             notifyListeners();
         } catch (Exception e) {
             Log.w(TAG, "No se pudo guardar en almacén local", e);
-            return 0;
+            return -1;
         }
         return added;
     }
@@ -479,23 +509,25 @@ public final class AppState {
     }
 
     /** Stores a card scanned from a physical tag, preserving the full 48-byte signature. */
-    public synchronized void addScannedCard(Context context, CreatureEntry entry) {
-        if (entry == null) return;
+    public synchronized boolean addScannedCard(Context context, CreatureEntry entry) {
+        if (entry == null) return false;
         try {
             JSONObject stored = new JSONObject();
             stored.put("card", Base64.encodeToString(entry.card, Base64.NO_WRAP));
             stored.put("verified", entry.isSignatureValid());
+            LocalDb.get(context).upsertCard(entry.id, entry.card, entry.isSignatureValid());
             localCreatures.put(entry.id, stored);
             localIds.add(entry.id);
-            LocalDb.get(context).upsertCard(entry.id, entry.card, entry.isSignatureValid());
             rebuildInternal();
             currentCreatureId = entry.id;
             applyCurrentPayload();
             Log.i(TAG, "Tarjeta escaneada guardada id=" + entry.id + " name=" + entry.displayName()
                 + " local=" + localIds.size());
             notifyListeners();
+            return true;
         } catch (Exception e) {
             Log.w(TAG, I18n.s("No se pudo guardar la tarjeta escaneada"), e);
+            return false;
         }
     }
 
@@ -604,7 +636,12 @@ public final class AppState {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[16384];
         int n;
-        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+        while ((n = in.read(buffer)) != -1) {
+            if (out.size() + n > 16 * 1024 * 1024) {
+                throw new Exception(I18n.s("Archivo demasiado grande"));
+            }
+            out.write(buffer, 0, n);
+        }
         return out.toByteArray();
     }
 }

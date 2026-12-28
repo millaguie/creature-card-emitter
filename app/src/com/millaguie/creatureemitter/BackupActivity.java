@@ -15,9 +15,12 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -25,6 +28,7 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -81,8 +85,7 @@ public class BackupActivity extends Activity {
             }
             new AlertDialog.Builder(BackupActivity.this)
                 .setTitle(I18n.s("Backup recibido"))
-                .setMessage(I18n.s("Código de la sesión del emisor: ") + sessionCode
-                    + I18n.s("\nComprueba que coincide con el código que muestra el móvil emisor.")
+                .setMessage(I18n.s("Código de sesión verificado.")
                     + I18n.s("\n\nCriaturas: ") + count
                     + I18n.s("\nIdentidad: ") + identity
                     + I18n.s("\n\n¿Guardar el backup en Descargas y cargarlo?"))
@@ -125,6 +128,7 @@ public class BackupActivity extends Activity {
         }
 
         @Override public void onError(String message) {
+            if (isFinishing() || isDestroyed()) return;
             refreshUi();
             new AlertDialog.Builder(BackupActivity.this)
                 .setTitle(I18n.s("Error NFC"))
@@ -203,9 +207,7 @@ public class BackupActivity extends Activity {
         receiveBtn.setText(I18n.s("Recibir backup NFC"));
         receiveBtn.setAllCaps(false);
         receiveBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (scanController != null) scanController.startReceiveBackup();
-            }
+            @Override public void onClick(View v) { promptReceiveCode(); }
         });
         LinearLayout.LayoutParams recvLp = new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -422,6 +424,7 @@ public class BackupActivity extends Activity {
                 final List<String> errors = state.loadFromUris(getApplicationContext(), uris);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
                         openBtn.setEnabled(true);
                         refreshUi();
                         if (errors.isEmpty()) {
@@ -499,7 +502,7 @@ public class BackupActivity extends Activity {
                         throw new Exception(I18n.s("Backup demasiado grande para NFC"));
                     }
                     final int crc = BackupCodec.crc32(compressed);
-                    final int code = 1000 + new java.util.Random().nextInt(9000);
+                    final int code = secureSessionCode();
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (generation != sendGeneration || isFinishing() || isDestroyed()) return;
@@ -527,6 +530,10 @@ public class BackupActivity extends Activity {
         });
     }
 
+    private static int secureSessionCode() {
+        return new SecureRandom().nextInt(1000000);
+    }
+
     private void showSendingDialog(String sourceName, int compressedSize, int code) {
         if (sendBackupDialog != null) {
             try { sendBackupDialog.dismiss(); } catch (Exception ignored) {}
@@ -535,7 +542,7 @@ public class BackupActivity extends Activity {
             .setTitle(I18n.s("Enviando backup por NFC"))
             .setMessage(I18n.s("Backup: ") + sourceName
                 + I18n.s("\nComprimido: ") + String.format(Locale.US, "%.1f kB", compressedSize / 1024.0)
-                + I18n.s("\nCódigo de sesión: ") + code
+                + I18n.s("\nCódigo de sesión: ") + String.format(Locale.US, "%06d", code)
                 + I18n.s("\n\nMantén esta pantalla abierta y acerca el otro Creature Emitter en ")
                 + I18n.s("«Recibir backup NFC». Confirma que el receptor muestra el mismo código."))
             .setCancelable(false)
@@ -594,12 +601,45 @@ public class BackupActivity extends Activity {
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
         if (adapter != null && adapter.isEnabled()) {
             startReceiveOnResume = false;
-            if (scanController != null) scanController.startReceiveBackup();
+            promptReceiveCode();
         } else if (!nfcPrompted) {
             nfcPrompted = true;
             Toast.makeText(this, I18n.s("Activa NFC para recibir el backup"), Toast.LENGTH_SHORT).show();
             try { startActivity(new Intent(Settings.ACTION_NFC_SETTINGS)); } catch (Exception ignored) {}
         }
+    }
+
+    private void promptReceiveCode() {
+        if (isFinishing() || isDestroyed()) return;
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(6) });
+        input.setHint("000000");
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(input, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+            .setTitle(I18n.s("Código de sesión del emisor"))
+            .setMessage(I18n.s("Introduce el código de 6 dígitos que muestra el móvil emisor."))
+            .setView(box)
+            .setPositiveButton(I18n.s("Continuar"), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    String text = input.getText().toString().trim();
+                    int code;
+                    try {
+                        if (text.isEmpty() || text.length() > 6) throw new NumberFormatException();
+                        code = Integer.parseInt(text);
+                    } catch (Exception e) {
+                        Toast.makeText(BackupActivity.this, I18n.s("Código de sesión inválido"),
+                            Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (scanController != null) scanController.startReceiveBackup(code);
+                }
+            })
+            .setNegativeButton(I18n.s("Cancelar"), null)
+            .show();
     }
 
     @Override

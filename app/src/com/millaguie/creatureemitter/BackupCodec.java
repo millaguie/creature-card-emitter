@@ -16,11 +16,13 @@ public final class BackupCodec {
     public static final byte[] AID = new byte[] {
         (byte) 0xF0, 0x43, 0x45, 0x4D, 0x00, 0x01
     };
+    public static final int INS_AUTH = 0x05;
     public static final int INS_GET_META = 0x10;
     public static final int INS_READ_CHUNK = 0x20;
     public static final int INS_STOP = 0x30;
     public static final int CHUNK_SIZE = 240;
     public static final int META_LEN = 11;
+    public static final int PROTOCOL_VERSION = 2;
 
     public static byte[] compress(String text) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();

@@ -23,7 +23,9 @@ public class MainActivity extends Activity {
     private final Runnable stateListener = new Runnable() {
         @Override public void run() {
             runOnUiThread(new Runnable() {
-                @Override public void run() { refreshUi(); }
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed()) refreshUi();
+                }
             });
         }
     };
@@ -32,10 +34,18 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
-        state.ensureLoaded(getApplicationContext());
         setContentView(buildUi());
         state.addListener(stateListener);
         refreshUi();
+        state.ensureLoadedAsync(getApplicationContext(), new Runnable() {
+            @Override public void run() {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (!isFinishing() && !isDestroyed()) refreshUi();
+                    }
+                });
+            }
+        });
     }
 
     private View buildUi() {

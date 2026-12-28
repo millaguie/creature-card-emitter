@@ -53,17 +53,26 @@ cp build/app-unsigned.apk build/app-with-dex.apk
 (cd build/dex && zip -q -u ../app-with-dex.apk classes.dex)
 "$BT/zipalign" -f 4 build/app-with-dex.apk build/app-aligned.apk
 
-if [ ! -f build/debug.keystore ]; then
+KEYSTORE="${RELEASE_KEYSTORE:-build/debug.keystore}"
+STORE_PASS="${RELEASE_KEYSTORE_PASS:-android}"
+KEY_ALIAS="${RELEASE_KEY_ALIAS:-androiddebugkey}"
+KEY_PASS="${RELEASE_KEY_PASS:-$STORE_PASS}"
+if [ ! -f "$KEYSTORE" ]; then
+  if [ -n "${RELEASE_KEYSTORE:-}" ]; then
+    echo "No se encuentra el keystore de release: $KEYSTORE" >&2
+    exit 1
+  fi
   echo "[5/6] Creando keystore de debug..."
   keytool -genkeypair -keystore build/debug.keystore -alias androiddebugkey \
     -storepass android -keypass android -keyalg RSA -keysize 2048 \
     -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 else
-  echo "[5/6] Usando keystore de debug existente..."
+  echo "[5/6] Firmando con $KEYSTORE..."
 fi
 
 "$BT/apksigner" sign \
-  --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --ks "$KEYSTORE" --ks-pass "pass:$STORE_PASS" \
+  --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASS" \
   --out build/creature-emitter.apk build/app-aligned.apk
 "$BT/apksigner" verify --verbose build/creature-emitter.apk >/dev/null
 

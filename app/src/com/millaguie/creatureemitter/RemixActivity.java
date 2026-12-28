@@ -56,7 +56,9 @@ public class RemixActivity extends Activity {
     private final Runnable stateListener = new Runnable() {
         @Override public void run() {
             runOnUiThread(new Runnable() {
-                @Override public void run() { refreshUi(); }
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed()) refreshUi();
+                }
             });
         }
     };
@@ -66,6 +68,7 @@ public class RemixActivity extends Activity {
         super.onCreate(savedInstanceState);
         state = AppState.get();
         state.ensureLoaded(getApplicationContext());
+        if (savedInstanceState == null) pendingFile().delete();
         if (savedInstanceState != null) {
             pendingTotal = savedInstanceState.getInt("pending_total", 0);
             pendingNew = savedInstanceState.getInt("pending_new", 0);
@@ -288,6 +291,7 @@ public class RemixActivity extends Activity {
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
                             statusText.setText(I18n.s("Error al generar el remix: ") + e.getMessage());
                             updateSummary();
                         }
@@ -395,6 +399,7 @@ public class RemixActivity extends Activity {
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
                             statusText.setText(I18n.s("Error al guardar: ") + e.getMessage());
                             updateSummary();
                         }
@@ -407,6 +412,9 @@ public class RemixActivity extends Activity {
     @Override
     protected void onDestroy() {
         state.removeListener(stateListener);
+        if (!isChangingConfigurations()) {
+            pendingFile().delete();
+        }
         executor.shutdownNow();
         super.onDestroy();
     }
