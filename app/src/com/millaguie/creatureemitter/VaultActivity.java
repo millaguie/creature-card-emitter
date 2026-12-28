@@ -239,7 +239,7 @@ public class VaultActivity extends Activity {
             spriteView.setImageBitmap(selected.getSpriteBitmap());
             selectedName.setText(selected.displayName() + " (" + selected.id + ")");
             selectedMeta.setText(selected.typeName + " · Evento " + selected.eventIdHex
-                + (selected.hasEmptySignature() ? " · SIN FIRMA" : " · FIRMA ✓")
+                + " · " + selected.signatureLabel()
                 + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
         }
         importCurrentBtn.setEnabled(selected != null);
@@ -255,7 +255,7 @@ public class VaultActivity extends Activity {
         List<CreatureEntry> filtered = new ArrayList<>();
         for (CreatureEntry c : all) {
             if (showLocalOnly && !state.isLocal(c.id)) continue;
-            if (showSignedOnly && c.hasEmptySignature()) continue;
+            if (showSignedOnly && !c.isSignatureValid()) continue;
             if (q.isEmpty()
                 || c.displayName().toLowerCase(Locale.ROOT).contains(q)
                 || c.id.toLowerCase(Locale.ROOT).contains(q)
@@ -270,7 +270,7 @@ public class VaultActivity extends Activity {
         } else if (showLocalOnly && state.localCount() == 0) {
             emptyText.setText("El almacén local está vacío.\nDesmarca «Solo almacén local» y pulsa «Importar todas».");
         } else if (showSignedOnly && state.countSigned() == 0) {
-            emptyText.setText("No hay criaturas con firma.");
+            emptyText.setText("No hay criaturas con firma válida.");
         } else {
             emptyText.setText("No hay criaturas que coincidan con la búsqueda.");
         }

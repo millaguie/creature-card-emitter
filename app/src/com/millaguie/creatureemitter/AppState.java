@@ -313,7 +313,7 @@ public final class AppState {
 
     public synchronized boolean hasUnsignedCards() {
         for (CreatureEntry c : creatures.values()) {
-            if (c.hasEmptySignature()) return true;
+            if (!c.isSignatureValid()) return true;
         }
         return false;
     }
@@ -321,7 +321,7 @@ public final class AppState {
     public synchronized int countSigned() {
         int count = 0;
         for (CreatureEntry c : creatures.values()) {
-            if (!c.hasEmptySignature()) count++;
+            if (c.isSignatureValid()) count++;
         }
         return count;
     }
@@ -405,10 +405,10 @@ public final class AppState {
         try {
             JSONObject stored = new JSONObject();
             stored.put("card", Base64.encodeToString(entry.card, Base64.NO_WRAP));
-            stored.put("verified", !entry.hasEmptySignature());
+            stored.put("verified", entry.isSignatureValid());
             localCreatures.put(entry.id, stored);
             localIds.add(entry.id);
-            LocalDb.get(context).upsertCard(entry.id, entry.card, !entry.hasEmptySignature());
+            LocalDb.get(context).upsertCard(entry.id, entry.card, entry.isSignatureValid());
             rebuildInternal();
             currentCreatureId = entry.id;
             applyCurrentPayload();

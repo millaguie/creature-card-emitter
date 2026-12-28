@@ -15,6 +15,18 @@ public final class NfcCardIo {
         if (nfcA == null) throw new Exception("La tarjeta no soporta NfcA / NTAG216");
         try {
             nfcA.connect();
+            byte[] header = nfcA.transceive(new byte[] { 0x30, 0x00 });
+            if (header == null || header.length < 16) {
+                throw new Exception("No se pudo leer la cabecera de la tarjeta");
+            }
+            int b0 = header[12] & 0xFF;
+            int b1 = header[13] & 0xFF;
+            int b2 = header[14] & 0xFF;
+            if (b0 != 0xE1 || (b1 >> 4) != 1 || b2 != 0x6F) {
+                throw new Exception(String.format(
+                    "La tarjeta no es una NTAG216 NDEF (CC %02X%02X%02X%02X)",
+                    b0, b1, b2, header[15] & 0xFF));
+            }
             return readUserMemoryConnected(nfcA);
         } finally {
             closeQuietly(nfcA);

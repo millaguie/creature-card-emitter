@@ -21,8 +21,13 @@ public final class CreatureEntry {
     public final String typeName;
     public final int typeId;
     public final String eventIdHex;
+    public static final int SIG_NONE = 0;
+    public static final int SIG_VALID = 1;
+    public static final int SIG_INVALID = 2;
+
     public final byte[] card;
     public final boolean verified;
+    public final int signatureStatus;
     public final String sourceBackup;
 
     private Bitmap sprite;
@@ -40,7 +45,19 @@ public final class CreatureEntry {
         this.eventIdHex = eventIdHex;
         this.card = card;
         this.verified = verified;
+        this.signatureStatus = hasEmptySignatureStatic(card)
+            ? SIG_NONE : (verified ? SIG_VALID : SIG_INVALID);
         this.sourceBackup = sourceBackup;
+    }
+
+    public boolean isSignatureValid() {
+        return signatureStatus == SIG_VALID;
+    }
+
+    public String signatureLabel() {
+        if (signatureStatus == SIG_VALID) return "FIRMA VÁLIDA ✓";
+        if (signatureStatus == SIG_INVALID) return "FIRMA INVÁLIDA";
+        return "SIN FIRMA";
     }
 
     public static CreatureEntry parse(String key, JSONObject entry, String sourceBackup) {
@@ -55,7 +72,7 @@ public final class CreatureEntry {
             System.arraycopy(decoded, 0, card, 0, 858);
 
             int typeId = card[2] & 0xFF;
-            if (typeId < 1 || typeId > 8) typeId = 1;
+            if (typeId < 1 || typeId > 8) return null;
             int eventId = ((card[0] & 0xFF) << 8) | (card[1] & 0xFF);
             String eventHex = String.format("%04X", eventId);
             String cardId = String.format("%04X",
@@ -127,7 +144,7 @@ public final class CreatureEntry {
         if (raw == null || raw.length < 858) return null;
         byte[] card = Arrays.copyOf(raw, 858);
         int typeId = card[2] & 0xFF;
-        if (typeId < 1 || typeId > 8) typeId = 1;
+        if (typeId < 1 || typeId > 8) return null;
         int eventId = ((card[0] & 0xFF) << 8) | (card[1] & 0xFF);
         String eventHex = String.format("%04X", eventId);
         String id = String.format("%04X",

@@ -159,8 +159,9 @@ public class CardsActivity extends Activity {
         hintText.setTextColor(Color.parseColor("#555555"));
         hintText.setPadding(0, dp(12), 0, 0);
         hintText.setText("Escanear lee los 888 bytes de memoria de la tarjeta original, "
-            + "la guarda automáticamente en el almacén local con su firma incluida y muestra "
-            + "la información durante 4 segundos.\n\nDuplicar escribe esos 888 bytes "
+            + "comprueba la firma ECDSA P-192 (válida/inválida/sin firma), la guarda siempre "
+            + "automáticamente en el almacén local con su firma incluida y muestra la "
+            + "información durante 4 segundos.\n\nDuplicar escribe esos 888 bytes "
             + "(con la firma si la tiene) en una NTAG216 virgen NDEF (CC E1 10 6F 00) y "
             + "verifica la lectura.\n\nEl badge lee NTAG216 físicas; no puede leer la "
             + "emulación HCE Type 4 del móvil.");
@@ -179,7 +180,7 @@ public class CardsActivity extends Activity {
             spriteView.setImageBitmap(selected.getSpriteBitmap());
             nameText.setText(selected.displayName() + " (" + selected.id + ")");
             metaText.setText(selected.typeName + " · Evento " + selected.eventIdHex
-                + (selected.hasEmptySignature() ? " · SIN FIRMA" : " · FIRMA ✓")
+                + " · " + selected.signatureLabel()
                 + (state.isLocal(selected.id) ? " · EN ALMACÉN LOCAL" : ""));
             duplicateBtn.setEnabled(true);
         }
@@ -194,7 +195,7 @@ public class CardsActivity extends Activity {
             + "\nID: " + entry.id + " · Tipo: " + entry.typeName
             + " · Evento: " + entry.eventIdHex
             + "\nTraits: " + entry.trait1 + " / " + entry.trait2 + " / " + entry.trait3
-            + "\nFirma: " + (hasSignature ? "incluida (48 bytes)" : "SIN FIRMA")
+            + "\nFirma: " + entry.signatureLabel()
             + "\n\nGuardada automáticamente en el almacén local.";
         final AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Tarjeta leída")

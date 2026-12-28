@@ -246,10 +246,11 @@ public final class CardScanController {
             byte[] payload = CardFormat.extractPayload(usermem);
             Log.i(TAG, "scanTag: payload " + payload.length + " bytes");
             final boolean hasSig = !CreatureEntry.hasEmptySignatureStatic(payload);
-            final CreatureEntry entry = CreatureEntry.fromRawCard(payload, hasSig, "Tarjeta escaneada");
+            final boolean valid = hasSig && EcdsaP192.verify(payload);
+            final CreatureEntry entry = CreatureEntry.fromRawCard(payload, valid, "Tarjeta escaneada");
             if (entry == null) throw new Exception("No se pudo interpretar la criatura");
             Log.i(TAG, "scanTag: OK id=" + entry.id + " name=" + entry.displayName()
-                + " sig=" + hasSig);
+                + " sig=" + hasSig + " valid=" + valid);
             finishOperation();
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() { listener.onCardScanned(entry, hasSig); }

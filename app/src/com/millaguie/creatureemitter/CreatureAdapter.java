@@ -99,8 +99,7 @@ public final class CreatureAdapter extends BaseAdapter {
         CreatureEntry c = items.get(position);
         h.title.setText(c.displayName());
         h.subtitle.setText("ID " + c.id + " · " + c.typeName + " · Evento " + c.eventIdHex
-            + (c.hasEmptySignature() ? " · SIN FIRMA" : " · FIRMA ✓")
-            + (c.verified ? "" : " · no verificada")
+            + " · " + c.signatureLabel()
             + (c.getSecret().isEmpty() ? "" : " · secret ✓")
             + (localIds.contains(c.id) ? " · LOCAL" : ""));
         h.sprite.setImageBitmap(c.getSpriteBitmap());

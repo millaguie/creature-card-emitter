@@ -152,9 +152,9 @@ public class EmitActivity extends Activity {
         warningText.setTextColor(Color.parseColor("#7A4B00"));
         warningText.setBackgroundColor(Color.parseColor("#FFF3CD"));
         warningText.setPadding(dp(8), dp(5), dp(8), dp(5));
-        warningText.setText("Sin firma: la app del móvil la marcará como no verificada "
-            + "(salvo «Scan unverified cards» o 10 toques). El badge no lee HCE Type 4: "
-            + "usa NTAG216 o Chameleon. Las firmadas funcionan de móvil a móvil.");
+        warningText.setText("Sin firma o firma inválida: la app del móvil la marcará como no "
+            + "verificada (salvo «Scan unverified cards» o 10 toques). El badge no lee HCE "
+            + "Type 4: usa NTAG216 o Chameleon. Las firmas válidas funcionan de móvil a móvil.");
         warningText.setVisibility(View.GONE);
         root.addView(warningText);
 
@@ -302,11 +302,10 @@ public class EmitActivity extends Activity {
             spriteView.setImageBitmap(selected.getSpriteBitmap());
             selectedName.setText(selected.displayName());
             selectedMeta.setText("ID " + selected.id + " · " + selected.typeName
-                + " · Evento " + selected.eventIdHex
-                + (selected.hasEmptySignature() ? " · SIN FIRMA" : " · FIRMA ✓"));
+                + " · Evento " + selected.eventIdHex + " · " + selected.signatureLabel());
             positionText.setText((idx + 1) + " / " + total
                 + (state.queueMode ? " · modo todas" : ""));
-            warningText.setVisibility(selected.hasEmptySignature() ? View.VISIBLE : View.GONE);
+            warningText.setVisibility(selected.isSignatureValid() ? View.GONE : View.VISIBLE);
             if (nfcAdapter == null) {
                 nfcStatus.setText("Este dispositivo no tiene NFC.");
                 nfcStatus.setTextColor(Color.parseColor("#B00020"));
@@ -334,7 +333,7 @@ public class EmitActivity extends Activity {
         List<CreatureEntry> filtered = new ArrayList<>();
         for (CreatureEntry c : all) {
             if (showLocalOnly && !state.isLocal(c.id)) continue;
-            if (showSignedOnly && c.hasEmptySignature()) continue;
+            if (showSignedOnly && !c.isSignatureValid()) continue;
             if (q.isEmpty()
                 || c.displayName().toLowerCase(Locale.ROOT).contains(q)
                 || c.id.toLowerCase(Locale.ROOT).contains(q)
@@ -347,7 +346,7 @@ public class EmitActivity extends Activity {
         if (state.creatures.isEmpty()) {
             emptyText.setText("No hay criaturas. Abre un backup o escanea una tarjeta.");
         } else if (showSignedOnly && state.countSigned() == 0) {
-            emptyText.setText("No hay criaturas con firma. Escanea una tarjeta original.");
+            emptyText.setText("No hay criaturas con firma válida. Escanea una tarjeta original.");
         } else {
             emptyText.setText("No hay criaturas que coincidan con la búsqueda.");
         }

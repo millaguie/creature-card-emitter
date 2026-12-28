@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
         String selectedLine = selected == null
             ? "Ninguna criatura seleccionada"
             : "Seleccionada: " + selected.displayName() + " (" + selected.id + ")"
-                + (selected.hasEmptySignature() ? " · SIN FIRMA" : " · FIRMA ✓");
+                + " · " + selected.signatureLabel();
         summaryText.setText("Backups: " + state.backups.size()
             + " · Criaturas: " + state.creatures.size()
             + "\nAlmacén local: " + state.localCount()
