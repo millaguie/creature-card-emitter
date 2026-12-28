@@ -106,8 +106,16 @@ public class MainActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(10), dp(16), 0);
+        root.setPadding(dp(16), dp(8), dp(16), dp(4));
         root.setBackgroundColor(Color.parseColor("#FAFAFA"));
+
+        TextView appTitle = new TextView(this);
+        appTitle.setText("Creature Emitter");
+        appTitle.setTextSize(22);
+        appTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        appTitle.setTextColor(Color.parseColor("#111111"));
+        appTitle.setPadding(0, 0, 0, dp(8));
+        root.addView(appTitle);
 
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -180,9 +188,6 @@ public class MainActivity extends Activity {
         nfcStatus.setTextSize(12);
         nfcStatus.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         nfcStatus.setPadding(0, dp(4), 0, 0);
-        nfcStatus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openNfcSettings(); }
-        });
 
         panelTexts.addView(selectedName);
         panelTexts.addView(selectedMeta);
@@ -274,6 +279,7 @@ public class MainActivity extends Activity {
         listView.setEmptyView(emptyText);
         root.addView(listContainer);
 
+        UiInsets.apply(root);
         return root;
     }
 
@@ -326,6 +332,12 @@ public class MainActivity extends Activity {
                 nfcStatus.setTextColor(Color.parseColor("#1B5E20"));
             }
         }
+
+        boolean canOpenNfcSettings = selected != null && nfcAdapter != null && !nfcEnabled;
+        nfcStatus.setOnClickListener(canOpenNfcSettings ? new View.OnClickListener() {
+            @Override public void onClick(View v) { openNfcSettings(); }
+        } : null);
+        nfcStatus.setClickable(canOpenNfcSettings);
 
         prevBtn.setEnabled(selected != null && idx > 0);
         nextBtn.setEnabled(selected != null && idx >= 0 && idx < total - 1);

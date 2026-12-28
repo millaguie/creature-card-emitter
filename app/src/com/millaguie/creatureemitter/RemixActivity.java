@@ -62,6 +62,7 @@ public class RemixActivity extends Activity {
         state = AppState.get();
         setTitle("Backup remix");
         setContentView(buildUi());
+        // NoActionBar theme: the in-layout title is drawn below the status bar via UiInsets.
         state.addListener(stateListener);
         refreshUi();
     }
@@ -69,11 +70,20 @@ public class RemixActivity extends Activity {
     private View buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.parseColor("#FAFAFA"));
+        scroll.setClipToPadding(false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(14), dp(16), dp(20));
         scroll.addView(root, new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = new TextView(this);
+        title.setText("Backup remix");
+        title.setTextSize(22);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setTextColor(Color.parseColor("#111111"));
+        title.setPadding(0, 0, 0, dp(10));
+        root.addView(title);
 
         infoText = new TextView(this);
         infoText.setTextSize(14);
@@ -137,6 +147,7 @@ public class RemixActivity extends Activity {
         statusText.setPadding(0, dp(12), 0, 0);
         root.addView(statusText);
 
+        UiInsets.apply(scroll);
         return scroll;
     }
 
