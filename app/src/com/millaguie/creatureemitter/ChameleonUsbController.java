@@ -47,6 +47,8 @@ public final class ChameleonUsbController {
     }
 
     public void upload(CreatureEntry entry, int slot) {
+        Log.i(TAG, "upload requested slot=" + slot + " entry="
+            + (entry == null ? "null" : entry.id));
         if (entry == null) {
             fail("Selecciona una criatura primero");
             return;
@@ -60,10 +62,14 @@ public final class ChameleonUsbController {
             fail("ChameleonUltra no encontrado. Conéctalo por USB-C OTG.");
             return;
         }
+        Log.i(TAG, "Chameleon found vid=" + Integer.toHexString(device.getVendorId())
+            + " pid=" + Integer.toHexString(device.getProductId()));
         if (!usbManager.hasPermission(device)) {
+            Log.i(TAG, "Requesting USB permission");
             requestPermission(device, entry, slot);
             return;
         }
+        Log.i(TAG, "USB permission already granted");
         startUpload(device, entry, slot);
     }
 
@@ -82,6 +88,7 @@ public final class ChameleonUsbController {
                 if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
                 boolean granted = intent.getBooleanExtra(
                     UsbManager.EXTRA_PERMISSION_GRANTED, false);
+                Log.i(TAG, "USB permission result granted=" + granted);
                 unregisterReceiver();
                 if (granted) startUpload(device, entry, slot);
                 else fail("Permiso USB denegado");
@@ -107,6 +114,7 @@ public final class ChameleonUsbController {
     }
 
     private void startUpload(final UsbDevice device, final CreatureEntry entry, final int slot) {
+        Log.i(TAG, "Starting USB upload");
         final byte[] dump;
         try {
             byte[] usermem = CardFormat.wrapPayload(entry.card);
@@ -172,16 +180,21 @@ public final class ChameleonUsbController {
         if (dataInterface == null || outEp == null || inEp == null) {
             throw new Exception("No se encontraron endpoints CDC bulk");
         }
+        Log.i(TAG, "Using interface=" + dataInterface.getId()
+            + " out=" + Integer.toHexString(outEp.getAddress())
+            + " in=" + Integer.toHexString(inEp.getAddress()));
         UsbDeviceConnection conn = usbManager.openDevice(device);
         if (conn == null) throw new Exception("No se pudo abrir el dispositivo USB");
         try {
             // CDC ACM line coding (115200 8N1) and DTR/RTS.
             byte[] lineCoding = new byte[] { 0x00, (byte) 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08 };
-            conn.controlTransfer(0x21, 0x20, 0x0000, 0x0000, lineCoding, 7, 1000);
-            conn.controlTransfer(0x21, 0x22, 0x0003, 0x0000, null, 0, 1000);
+            int r1 = conn.controlTransfer(0x21, 0x20, 0x0000, 0x0000, lineCoding, 7, 1000);
+            int r2 = conn.controlTransfer(0x21, 0x22, 0x0003, 0x0000, null, 0, 1000);
+            Log.i(TAG, "CDC control transfers: lineCoding=" + r1 + " dtr=" + r2);
             if (!conn.claimInterface(dataInterface, true)) {
                 throw new Exception("No se pudo reclamar la interfaz CDC");
             }
+            Log.i(TAG, "Claimed interface; starting protocol");
             try {
                 sendCommand(conn, outEp, inEp, 1000, null); // GET_APP_VERSION handshake
                 sendCommand(conn, outEp, inEp, 1001, new byte[] { 0 }); // tag emulator mode
@@ -216,6 +229,7 @@ public final class ChameleonUsbController {
                 } catch (Exception ignored) {
                 }
                 sendCommand(conn, outEp, inEp, 1009, null); // SLOT_DATA_CONFIG_SAVE
+                Log.i(TAG, "Upload protocol finished slot=" + slot + " name=" + name);
             } finally {
                 try { conn.releaseInterface(dataInterface); } catch (Exception ignored) {}
             }
@@ -251,6 +265,8 @@ public final class ChameleonUsbController {
                         throw new Exception("LRC de respuesta USB incorrecto");
                     }
                     int status = ((b[4] & 0xFF) << 8) | (b[5] & 0xFF);
+                    Log.i(TAG, "Response cmd=" + (((b[2] & 0xFF) << 8) | (b[3] & 0xFF))
+                        + " status=0x" + Integer.toHexString(status) + " len=" + len);
                     if (status != 0x68) {
                         throw new Exception(String.format("Chameleon respondió error 0x%04X", status));
                     }
