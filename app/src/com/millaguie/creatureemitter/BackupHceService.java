@@ -56,6 +56,7 @@ public class BackupHceService extends HostApduService {
             int lc = apdu.length > 4 ? (apdu[4] & 0xFF) : 0;
             if (p1 == 0x04 && lc == BackupCodec.AID.length
                 && apdu.length >= 5 + lc && matches(apdu, 5, BackupCodec.AID)) {
+                authorized = false;
                 return sw(0x9000);
             }
             return sw(0x6A82);
@@ -143,5 +144,6 @@ public class BackupHceService extends HostApduService {
 
     @Override
     public void onDeactivated(int reason) {
+        authorized = false;
     }
 }

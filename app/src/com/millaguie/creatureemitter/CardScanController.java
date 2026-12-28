@@ -47,6 +47,7 @@ public final class CardScanController {
     private volatile boolean cancelled = false;
     private volatile int receiveCode = 0;
     private volatile IsoDep activeIso;
+    private volatile int generation = 0;
     private AlertDialog waitDialog;
     private byte[] writeUsermem;
     private String writeName;
@@ -60,6 +61,7 @@ public final class CardScanController {
     public void startScan() {
         if (!ensureNfc() || busy) return;
         Log.i(TAG, "startScan");
+        generation++;
         cancelled = false;
         mode = MODE_SCAN;
         writeUsermem = null;
@@ -73,6 +75,7 @@ public final class CardScanController {
 
     public void startReceiveBackup(int code) {
         if (!ensureNfc() || busy) return;
+        generation++;
         cancelled = false;
         receiveCode = code;
         mode = MODE_RECEIVE;
@@ -119,6 +122,7 @@ public final class CardScanController {
         }
         writeName = selected.displayName();
         writeHasSignature = selected.isSignatureValid();
+        generation++;
         cancelled = false;
         mode = MODE_WRITE;
         enableReaderMode();
@@ -155,6 +159,7 @@ public final class CardScanController {
         final byte[] data = writeUsermem;
         final String name = writeName;
         final boolean hasSig = writeHasSignature;
+        final int gen = generation;
         busy = true;
         disableReaderMode();
         if (waitDialog != null) {
@@ -167,17 +172,17 @@ public final class CardScanController {
 
         executor.execute(new Runnable() {
             @Override public void run() {
-                if (currentMode == MODE_SCAN) scanTag(tag);
-                else if (currentMode == MODE_RECEIVE) receiveTag(tag);
-                else writeTag(tag, data, name, hasSig);
+                if (currentMode == MODE_SCAN) scanTag(gen, tag);
+                else if (currentMode == MODE_RECEIVE) receiveTag(gen, tag);
+                else writeTag(gen, tag, data, name, hasSig);
             }
         });
     }
 
-    private void receiveTag(Tag tag) {
+    private void receiveTag(final int gen, Tag tag) {
         IsoDep iso = IsoDep.get(tag);
         if (iso == null) {
-            fail(I18n.s("Error recibiendo backup: la etiqueta no es IsoDep"));
+            fail(gen, I18n.s("Error recibiendo backup: la etiqueta no es IsoDep"));
             return;
         }
         activeIso = iso;
@@ -199,7 +204,7 @@ public final class CardScanController {
             try {
                 checkSw(iso.transceive(auth), "AUTH");
             } catch (Exception authErr) {
-                if (cancelled) throw authErr;
+                if (cancelled || gen != generation) throw authErr;
                 throw new Exception(I18n.s("Código de sesión incorrecto o emisor no autorizado"));
             }
             byte[] meta = iso.transceive(new byte[] {
@@ -222,7 +227,7 @@ public final class CardScanController {
             if (chunks > 65535) throw new Exception(I18n.s("Backup demasiado grande"));
             ByteArrayOutputStream out = new ByteArrayOutputStream(len);
             for (int idx = 0; idx < chunks; idx++) {
-                if (cancelled) throw new Exception(I18n.s("Operación cancelada"));
+                if (cancelled || gen != generation) throw new Exception(I18n.s("Operación cancelada"));
                 byte[] cmd = new byte[] {
                     (byte) 0x80, (byte) BackupCodec.INS_READ_CHUNK,
                     (byte) ((idx >> 8) & 0xFF), (byte) (idx & 0xFF),
@@ -262,17 +267,17 @@ public final class CardScanController {
                 });
             } catch (Exception ignored) {
             }
-            if (!shouldDeliver()) return;
-            finishOperation();
+            if (!shouldDeliver(gen)) return;
+            finishOperation(gen);
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    if (shouldDeliver()) listener.onBackupReceived(root, sessionCode);
+                    if (shouldDeliver(gen)) listener.onBackupReceived(root, sessionCode);
                 }
             });
         } catch (final Exception e) {
-            fail(I18n.s("Error recibiendo backup: ") + err(e));
+            fail(gen, I18n.s("Error recibiendo backup: ") + err(e));
         } finally {
-            activeIso = null;
+            if (activeIso == iso) activeIso = null;
             try { iso.close(); } catch (Exception ignored) {}
         }
     }
@@ -286,10 +291,10 @@ public final class CardScanController {
         }
     }
 
-    private void scanTag(Tag tag) {
+    private void scanTag(final int gen, Tag tag) {
         try {
             Log.i(TAG, "scanTag: reading pages 4..225");
-            byte[] usermem = NfcCardIo.readUserMemory(tag, cancelCheck());
+            byte[] usermem = NfcCardIo.readUserMemory(tag, cancelCheck(gen));
             Log.i(TAG, "scanTag: read " + usermem.length + " bytes");
             byte[] payload = CardFormat.extractPayload(usermem);
             Log.i(TAG, "scanTag: payload " + payload.length + " bytes");
@@ -299,63 +304,69 @@ public final class CardScanController {
             if (entry == null) throw new Exception(I18n.s("No se pudo interpretar la criatura"));
             Log.i(TAG, "scanTag: OK id=" + entry.id + " name=" + entry.displayName()
                 + " sig=" + hasSig + " valid=" + valid);
-            if (!shouldDeliver()) return;
-            finishOperation();
+            if (!shouldDeliver(gen)) return;
+            finishOperation(gen);
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    if (shouldDeliver()) listener.onCardScanned(entry, hasSig);
+                    if (shouldDeliver(gen)) listener.onCardScanned(entry, hasSig);
                 }
             });
         } catch (final Exception e) {
             Log.e(TAG, "scanTag failed", e);
-            fail(I18n.s("Error leyendo la tarjeta: ") + err(e));
+            fail(gen, I18n.s("Error leyendo la tarjeta: ") + err(e));
         }
     }
 
-    private void writeTag(Tag tag, byte[] data, final String name, final boolean hasSig) {
+    private void writeTag(final int gen, Tag tag, byte[] data, final String name, final boolean hasSig) {
         try {
             Log.i(TAG, "writeTag: writing 888 bytes for " + name);
-            NfcCardIo.writeUserMemory(tag, data, cancelCheck());
+            NfcCardIo.writeUserMemory(tag, data, cancelCheck(gen));
             Log.i(TAG, "writeTag: OK");
-            if (!shouldDeliver()) return;
-            finishOperation();
+            if (!shouldDeliver(gen)) return;
+            finishOperation(gen);
             activity.runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    if (shouldDeliver()) listener.onDuplicateWritten(name, hasSig);
+                    if (shouldDeliver(gen)) listener.onDuplicateWritten(name, hasSig);
                 }
             });
         } catch (final Exception e) {
             Log.e(TAG, "writeTag failed", e);
-            fail(I18n.s("Error escribiendo el duplicado: ") + err(e));
+            fail(gen, I18n.s("Error escribiendo el duplicado: ") + err(e));
         }
     }
 
-    private NfcCardIo.CancelCheck cancelCheck() {
+    private NfcCardIo.CancelCheck cancelCheck(final int gen) {
         return new NfcCardIo.CancelCheck() {
-            @Override public boolean isCancelled() { return cancelled; }
+            @Override public boolean isCancelled() {
+                return cancelled || gen != generation;
+            }
         };
     }
 
-    private boolean shouldDeliver() {
-        return !cancelled && !activity.isFinishing() && !activity.isDestroyed();
+    private boolean shouldDeliver(int gen) {
+        return gen == generation && !cancelled
+            && !activity.isFinishing() && !activity.isDestroyed();
     }
 
-    private void fail(final String message) {
+    private void fail(final int gen, final String message) {
         Log.w(TAG, "fail: " + message);
-        if (!shouldDeliver()) {
-            busy = false;
-            mode = MODE_NONE;
+        if (!shouldDeliver(gen)) {
+            if (gen == generation) {
+                busy = false;
+                mode = MODE_NONE;
+            }
             return;
         }
-        finishOperation();
+        finishOperation(gen);
         activity.runOnUiThread(new Runnable() {
             @Override public void run() {
-                if (shouldDeliver()) listener.onError(message);
+                if (shouldDeliver(gen)) listener.onError(message);
             }
         });
     }
 
-    private void finishOperation() {
+    private void finishOperation(final int gen) {
+        if (gen != generation) return;
         busy = false;
         mode = MODE_NONE;
         writeUsermem = null;
@@ -363,6 +374,7 @@ public final class CardScanController {
         writeHasSignature = false;
         activity.runOnUiThread(new Runnable() {
             @Override public void run() {
+                if (gen != generation) return;
                 disableReaderMode();
                 dismissWaitDialog();
             }
@@ -377,6 +389,7 @@ public final class CardScanController {
     }
 
     public void onDestroy() {
+        generation++;
         cancelled = true;
         IsoDep iso = activeIso;
         activeIso = null;
@@ -389,6 +402,7 @@ public final class CardScanController {
     }
 
     private void cancelInternal() {
+        generation++;
         cancelled = true;
         IsoDep iso = activeIso;
         activeIso = null;

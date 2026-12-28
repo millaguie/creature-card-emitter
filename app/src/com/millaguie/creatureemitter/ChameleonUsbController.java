@@ -96,6 +96,8 @@ public final class ChameleonUsbController {
     private CreatureEntry pendingEntry;
     private int pendingSlot;
     private UsbDevice pendingDevice;
+    private volatile boolean destroyed = false;
+    private volatile Session activeSession;
 
     public ChameleonUsbController(Activity activity, Listener listener) {
         this.activity = activity;
@@ -226,7 +228,7 @@ public final class ChameleonUsbController {
                     uploadBlocking(device, dump, slot, name);
                     activity.runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                            if (!destroyed && !activity.isFinishing() && !activity.isDestroyed()) {
                                 listener.onChameleonSuccess(slot, name);
                             }
                         }
@@ -235,7 +237,7 @@ public final class ChameleonUsbController {
                     Log.e(TAG, "upload failed", e);
                     activity.runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                            if (!destroyed && !activity.isFinishing() && !activity.isDestroyed()) {
                                 listener.onChameleonError(I18n.s("Error Chameleon: ") + err(e));
                             }
                         }
@@ -247,12 +249,11 @@ public final class ChameleonUsbController {
 
     static byte[] buildDump(CreatureEntry entry) throws Exception {
         byte[] usermem = CardFormat.wrapPayload(entry.card);
-        byte[] dump = new byte[924];
-        // Pages 0..3: template header/UID + NTAG216 CC E1 10 6F 00.
+        // Pages 0..225 only: header/UID + CC E1 10 6F 00 + 888 bytes user memory.
+        // Pages 226..230 (config/AUTH0/PWD) are left to the firmware factory data.
+        byte[] dump = new byte[16 + 888];
         System.arraycopy(hex("04D84E1A527F23909E480000E1106F00"), 0, dump, 0, 16);
         System.arraycopy(usermem, 0, dump, 16, 888);
-        // Pages 226..230: NTAG216 config defaults.
-        System.arraycopy(hex("000000BD04000000100500000000000000000000"), 0, dump, 904, 20);
         return dump;
     }
 
@@ -264,10 +265,12 @@ public final class ChameleonUsbController {
         UsbInterface commIntf;
         boolean dataClaimed;
         boolean commClaimed;
+        boolean closed;
         final ByteArrayOutputStream rx = new ByteArrayOutputStream();
     }
 
     private Session openSession(UsbDevice device) throws Exception {
+        if (destroyed) throw new Exception(I18n.s("Operación cancelada"));
         UsbInterface dataInterface = null;
         UsbEndpoint outEp = null;
         UsbEndpoint inEp = null;
@@ -326,6 +329,7 @@ public final class ChameleonUsbController {
                 throw new Exception(I18n.s("No se pudo reclamar la interfaz CDC"));
             }
             session.dataClaimed = true;
+            activeSession = session;
             Log.i(TAG, "Claimed data interface; starting protocol");
             return session;
         } catch (Exception e) {
@@ -336,6 +340,11 @@ public final class ChameleonUsbController {
 
     private void closeSession(Session s) {
         if (s == null) return;
+        synchronized (s) {
+            if (s.closed) return;
+            s.closed = true;
+        }
+        if (activeSession == s) activeSession = null;
         try { if (s.dataClaimed && s.dataIntf != null) s.conn.releaseInterface(s.dataIntf); } catch (Exception ignored) {}
         try { if (s.commClaimed && s.commIntf != null) s.conn.releaseInterface(s.commIntf); } catch (Exception ignored) {}
         try { s.conn.close(); } catch (Exception ignored) {}
@@ -385,7 +394,7 @@ public final class ChameleonUsbController {
                     final List<SlotInfo> slots = readSlotsBlocking(device);
                     activity.runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                            if (!destroyed && !activity.isFinishing() && !activity.isDestroyed()) {
                                 listener.onChameleonSlots(slots);
                             }
                         }
@@ -394,7 +403,7 @@ public final class ChameleonUsbController {
                     Log.e(TAG, "listSlots failed", e);
                     activity.runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                            if (!destroyed && !activity.isFinishing() && !activity.isDestroyed()) {
                                 listener.onChameleonError(I18n.s("Error leyendo slots: ") + err(e));
                             }
                         }
@@ -415,6 +424,9 @@ public final class ChameleonUsbController {
             String[] lfNicks = new String[8];
             for (int i = 0; i < 8; i++) { hfNicks[i] = ""; lfNicks[i] = ""; }
             byte[] info = sendCommand(ses, 1019, null);
+            if (info.length < 32) {
+                throw new Exception(I18n.s("Respuesta de slots incompleta"));
+            }
             for (int i = 0; i < 8 && i * 4 + 3 < info.length; i++) {
                 hfTypes[i] = ((info[i * 4] & 0xFF) << 8) | (info[i * 4 + 1] & 0xFF);
                 lfTypes[i] = ((info[i * 4 + 2] & 0xFF) << 8) | (info[i * 4 + 3] & 0xFF);
@@ -493,6 +505,7 @@ public final class ChameleonUsbController {
     }
 
     private byte[] sendCommand(Session ses, int cmd, byte[] data) throws Exception {
+        if (destroyed) throw new Exception(I18n.s("Operación cancelada"));
         if (data == null) data = new byte[0];
         byte[] frame = buildFrame(cmd, data);
         Log.i(TAG, "Sending cmd=" + cmd + " dataLen=" + data.length);
@@ -505,6 +518,7 @@ public final class ChameleonUsbController {
         byte[] chunk = new byte[4096];
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline) {
+            if (destroyed) throw new Exception(I18n.s("Operación cancelada"));
             int n = ses.conn.bulkTransfer(ses.in, chunk, chunk.length, 1000);
             if (n > 0) {
                 ses.rx.write(chunk, 0, n);
@@ -547,6 +561,11 @@ public final class ChameleonUsbController {
                 }
                 if (!consumed) break;
             }
+            if (ses.rx.size() > 16384) {
+                byte[] all = ses.rx.toByteArray();
+                ses.rx.reset();
+                ses.rx.write(all, all.length - 128, 128);
+            }
         }
         throw new Exception(I18n.s("Timeout esperando respuesta del Chameleon"));
     }
@@ -586,7 +605,7 @@ public final class ChameleonUsbController {
         Log.w(TAG, message);
         activity.runOnUiThread(new Runnable() {
             @Override public void run() {
-                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                if (!destroyed && !activity.isFinishing() && !activity.isDestroyed()) {
                     listener.onChameleonError(message);
                 }
             }
@@ -594,7 +613,10 @@ public final class ChameleonUsbController {
     }
 
     public void onDestroy() {
+        destroyed = true;
         unregisterReceiver();
+        Session s = activeSession;
+        if (s != null) closeSession(s);
         executor.shutdownNow();
     }
 

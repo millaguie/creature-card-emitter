@@ -142,7 +142,6 @@ public class BackupActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
-        state.ensureLoaded(getApplicationContext());
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         scanController = new CardScanController(this, scanListener);
         setContentView(buildUi());
@@ -153,6 +152,24 @@ public class BackupActivity extends Activity {
             getIntent().removeExtra(EXTRA_START_RECEIVE);
         }
         refreshUi();
+        state.ensureLoadedAsync(getApplicationContext(), new Runnable() {
+            @Override public void run() {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        refreshUi();
+                        if (state.isLoaded()) {
+                            if (startSendOnResume) {
+                                startSendOnResume = false;
+                                showSendBackupChooser();
+                            } else if (startReceiveOnResume) {
+                                maybeStartPendingReceive();
+                            }
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private View buildUi() {
@@ -648,10 +665,10 @@ public class BackupActivity extends Activity {
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         updatePreferredHceService();
         refreshUi();
-        if (startSendOnResume) {
+        if (startSendOnResume && state.isLoaded()) {
             startSendOnResume = false;
             showSendBackupChooser();
-        } else if (startReceiveOnResume) {
+        } else if (startReceiveOnResume && state.isLoaded()) {
             maybeStartPendingReceive();
         }
         if (waitingForStoragePermission) {

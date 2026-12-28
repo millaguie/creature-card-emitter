@@ -56,6 +56,7 @@ public final class AppState {
 
     private boolean loaded = false;
     private boolean loading = false;
+    private String storageError;
     private List<CreatureEntry> sortedCache;
     private final List<Runnable> listeners = new ArrayList<>();
     private JSONObject localCreatures = new JSONObject();
@@ -100,6 +101,8 @@ public final class AppState {
         t.start();
     }
 
+    public synchronized boolean isLoaded() { return loaded; }
+
     public synchronized List<LoadedBackup> getBackupsSnapshot() {
         return new ArrayList<>(backups);
     }
@@ -109,7 +112,9 @@ public final class AppState {
     }
 
     public synchronized List<String> getLoadErrorsSnapshot() {
-        return new ArrayList<>(loadErrors);
+        List<String> result = new ArrayList<>(loadErrors);
+        if (storageError != null) result.add(storageError);
+        return result;
     }
 
     public synchronized int backupCount() { return backups.size(); }
@@ -545,15 +550,33 @@ public final class AppState {
     }
 
     private void loadLocalStoreLocked(Context context) {
-        LocalDb db = LocalDb.get(context);
-        db.migrateLegacyJson(context);
-        localCreatures = db.loadLocalCreatures();
+        try {
+            LocalDb db = LocalDb.get(context);
+            db.migrateLegacyJson(context);
+            localCreatures = db.loadLocalCreatures();
+            if (storageError != null && storageError.equals(I18n.s("No se pudo leer el almacén local"))) {
+                storageError = null;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Could not read local store", e);
+            storageError = I18n.s("No se pudo leer el almacén local");
+            localCreatures = new JSONObject();
+        }
     }
 
     private void loadIdentitiesLocked(Context context) {
-        LocalDb db = LocalDb.get(context);
-        db.migrateLegacyJson(context);
-        savedIdentities = db.loadIdentities();
+        try {
+            LocalDb db = LocalDb.get(context);
+            db.migrateLegacyJson(context);
+            savedIdentities = db.loadIdentities();
+            if (storageError != null && storageError.equals(I18n.s("No se pudo leer el almacén local"))) {
+                storageError = null;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Could not read identities", e);
+            storageError = I18n.s("No se pudo leer el almacén local");
+            savedIdentities = new JSONObject();
+        }
     }
 
     private void saveIdentitiesLocked(Context context) {
@@ -595,15 +618,22 @@ public final class AppState {
 
     public synchronized boolean renameIdentity(Context context, String key, String newName) {
         if (key == null) return false;
+        String oldName = "";
         try {
             JSONObject stored = savedIdentities.optJSONObject(key);
             if (stored == null) return false;
+            oldName = stored.optString("name", "");
             String name = newName == null ? "" : newName.trim();
             stored.put("name", name);
+            try {
+                saveIdentitiesLocked(context);
+            } catch (Exception dbError) {
+                stored.put("name", oldName);
+                throw dbError;
+            }
             for (Identity identity : identities) {
                 if (identity.key.equals(key)) identity.customName = name;
             }
-            saveIdentitiesLocked(context);
             notifyListeners();
             return true;
         } catch (Exception e) {

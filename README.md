@@ -1,4 +1,4 @@
-# Creature Emitter
+# Creature Emitter 0.99.0
 
 Android app for Creature Cards. It reads `.journal` backups, manages a local card vault, scans real NTAG216 cards, verifies signatures and emits cards over NFC.
 
@@ -68,7 +68,7 @@ The APK is written to `build/creature-emitter.apk`.
 
 GitHub Actions builds the APK on every push/PR and uploads it as the `creature-emitter-apk` artifact. Pushing a tag like `v0.99.0` also attaches the APK to a GitHub Release.
 
-For release signing, configure GitHub Actions secrets `RELEASE_KEYSTORE_B64` (base64 of a keystore), `RELEASE_KEYSTORE_PASS`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASS`. `build.sh` also accepts the corresponding `RELEASE_KEYSTORE`, `RELEASE_KEYSTORE_PASS`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASS` environment variables. Without them the script falls back to a freshly generated debug keystore, which is only suitable for local testing (updates over a debug-signed install may require uninstalling).
+For release signing, configure GitHub Actions secrets `RELEASE_KEYSTORE_B64` (base64 of a keystore), `RELEASE_KEYSTORE_PASS`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASS`. Tagged `v*` builds fail if any of these secrets are missing, and the tag must match `android:versionName` in `app/AndroidManifest.xml`. `build.sh` accepts the corresponding `RELEASE_KEYSTORE`, `RELEASE_KEYSTORE_PASS`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASS` environment variables; local non-tag builds fall back to a debug keystore created once in `build/debug.keystore`.
 
 ## Install
 

@@ -63,12 +63,22 @@ public class VaultActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
-        state.ensureLoaded(getApplicationContext());
         setContentView(buildUi());
         adapter = new CreatureAdapter(this);
         listView.setAdapter(adapter);
         state.addListener(stateListener);
         refreshUi();
+        state.ensureLoadedAsync(getApplicationContext(), new Runnable() {
+            @Override public void run() {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (!isFinishing() && !isDestroyed()) {
+                            refreshUi();
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private View buildUi() {

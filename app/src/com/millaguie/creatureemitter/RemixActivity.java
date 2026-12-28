@@ -67,7 +67,6 @@ public class RemixActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
-        state.ensureLoaded(getApplicationContext());
         if (savedInstanceState == null) pendingFile().delete();
         if (savedInstanceState != null) {
             pendingTotal = savedInstanceState.getInt("pending_total", 0);
@@ -80,6 +79,17 @@ public class RemixActivity extends Activity {
         // NoActionBar theme: the in-layout title is drawn below the status bar via UiInsets.
         state.addListener(stateListener);
         refreshUi();
+        state.ensureLoadedAsync(getApplicationContext(), new Runnable() {
+            @Override public void run() {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (!isFinishing() && !isDestroyed()) {
+                            refreshUi();
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private View buildUi() {
@@ -232,8 +242,13 @@ public class RemixActivity extends Activity {
             .setView(input)
             .setPositiveButton(I18n.s("Guardar"), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
-                    state.renameIdentity(getApplicationContext(), identity.key,
+                    boolean renamed = state.renameIdentity(getApplicationContext(), identity.key,
                         input.getText().toString());
+                    if (!renamed) {
+                        Toast.makeText(RemixActivity.this,
+                            I18n.s("No se pudo renombrar la identidad"),
+                            Toast.LENGTH_LONG).show();
+                    }
                     refreshUi();
                 }
             })

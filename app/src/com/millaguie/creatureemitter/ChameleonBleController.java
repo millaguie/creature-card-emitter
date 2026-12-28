@@ -54,6 +54,7 @@ public final class ChameleonBleController {
     private volatile BluetoothGatt activeGatt;
     private volatile CountDownLatch deviceDecisionLatch;
     private volatile boolean deviceDecisionApproved;
+    private volatile String lastDeviceAddress;
 
     public ChameleonBleController(Activity activity, Listener listener) {
         this.activity = activity;
@@ -114,7 +115,7 @@ public final class ChameleonBleController {
 
     private void uploadBlocking(byte[] dump, int slot, String name) throws Exception {
         if (slot < 1 || slot > 8) throw new Exception(I18n.s("Slot inválido"));
-        GattSession s = openSession();
+        GattSession s = openSession(true);
         try {
             sendCommand(s, 1000, null); // GET_APP_VERSION handshake
             sendCommand(s, 1001, new byte[] { 0 }); // tag emulator mode
@@ -148,7 +149,7 @@ public final class ChameleonBleController {
     }
 
     private List<ChameleonUsbController.SlotInfo> readSlotsBlocking() throws Exception {
-        GattSession s = openSession();
+        GattSession s = openSession(false);
         try {
             int[] hfTypes = new int[8];
             int[] lfTypes = new int[8];
@@ -158,6 +159,9 @@ public final class ChameleonBleController {
             String[] lfNicks = new String[8];
             for (int i = 0; i < 8; i++) { hfNicks[i] = ""; lfNicks[i] = ""; }
             byte[] info = sendCommand(s, 1019, null); // GET_SLOT_INFO
+            if (info.length < 32) {
+                throw new Exception(I18n.s("Respuesta de slots incompleta"));
+            }
             for (int i = 0; i < 8 && i * 4 + 3 < info.length; i++) {
                 hfTypes[i] = ((info[i * 4] & 0xFF) << 8) | (info[i * 4 + 1] & 0xFF);
                 lfTypes[i] = ((info[i * 4 + 2] & 0xFF) << 8) | (info[i * 4 + 3] & 0xFF);
@@ -216,8 +220,19 @@ public final class ChameleonBleController {
         volatile int writeStatus = BluetoothGatt.GATT_FAILURE;
     }
 
-    private GattSession openSession() throws Exception {
-        BluetoothDevice device = scanForDevice();
+    private GattSession openSession(boolean reuseApprovedDevice) throws Exception {
+        BluetoothDevice device = null;
+        if (reuseApprovedDevice && lastDeviceAddress != null) {
+            try {
+                BluetoothManager bm = (BluetoothManager) activity.getSystemService(Context.BLUETOOTH_SERVICE);
+                BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
+                if (adapter != null) device = adapter.getRemoteDevice(lastDeviceAddress);
+            } catch (Exception e) {
+                Log.w(TAG, "Could not reuse approved device, rescanning", e);
+            }
+        }
+        if (device == null) device = scanForDevice();
+        final BluetoothDevice targetDevice = device;
         GattSession s = new GattSession();
         BluetoothGattCallback cb = new BluetoothGattCallback() {
             @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
@@ -268,10 +283,10 @@ public final class ChameleonBleController {
                 try {
                     BluetoothGatt g;
                     if (Build.VERSION.SDK_INT >= 23) {
-                        g = device.connectGatt(activity.getApplicationContext(), false, cb,
+                        g = targetDevice.connectGatt(activity.getApplicationContext(), false, cb,
                             BluetoothDevice.TRANSPORT_LE);
                     } else {
-                        g = device.connectGatt(activity.getApplicationContext(), false, cb);
+                        g = targetDevice.connectGatt(activity.getApplicationContext(), false, cb);
                     }
                     if (connectCancelled[0]) {
                         if (g != null) { try { g.close(); } catch (Exception ignored) {} }
@@ -464,6 +479,7 @@ public final class ChameleonBleController {
         if (!deviceDecisionApproved) {
             throw new Exception(I18n.s("Conexión Bluetooth cancelada"));
         }
+        lastDeviceAddress = devAddress.isEmpty() ? null : devAddress;
         return found[0];
     }
 

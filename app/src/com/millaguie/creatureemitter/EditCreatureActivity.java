@@ -38,14 +38,24 @@ public class EditCreatureActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         state = AppState.get();
-        state.ensureLoaded(getApplicationContext());
-        original = state.getSelectedCreature();
-        if (original == null) {
-            Toast.makeText(this, I18n.s("Selecciona una criatura primero"), Toast.LENGTH_SHORT).show();
-            finish();
-            return;
-        }
-        setContentView(buildUi());
+        state.ensureLoadedAsync(getApplicationContext(), new Runnable() {
+            @Override public void run() {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        original = state.getSelectedCreature();
+                        if (original == null) {
+                            Toast.makeText(EditCreatureActivity.this,
+                                I18n.s("Selecciona una criatura primero"),
+                                Toast.LENGTH_SHORT).show();
+                            finish();
+                            return;
+                        }
+                        setContentView(buildUi());
+                    }
+                });
+            }
+        });
     }
 
     private View buildUi() {
@@ -227,7 +237,10 @@ public class EditCreatureActivity extends Activity {
 
         CreatureEntry edited = CreatureEntry.fromRawCard(card, false, I18n.s("Editada"));
         if (edited == null) { error(I18n.s("No se pudo construir la criatura")); return; }
-        state.addScannedCard(getApplicationContext(), edited);
+        if (!state.addScannedCard(getApplicationContext(), edited)) {
+            error(I18n.s("No se pudo guardar en el almacén local."));
+            return;
+        }
         Toast.makeText(this, I18n.s("Guardada como nueva: ") + edited.displayName()
             + " (" + edited.id + ")", Toast.LENGTH_LONG).show();
         finish();

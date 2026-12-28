@@ -105,6 +105,7 @@ public final class LocalDb extends SQLiteOpenHelper {
             }
         } catch (Exception e) {
             Log.w(TAG, "Error leyendo tarjetas locales", e);
+            throw new RuntimeException("Could not read local cards", e);
         } finally {
             if (c != null) c.close();
         }
@@ -174,6 +175,7 @@ public final class LocalDb extends SQLiteOpenHelper {
             }
         } catch (Exception e) {
             Log.w(TAG, "Error leyendo identidades", e);
+            throw new RuntimeException("Could not read identities", e);
         } finally {
             if (c != null) c.close();
         }

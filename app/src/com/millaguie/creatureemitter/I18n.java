@@ -308,6 +308,8 @@ public final class I18n {
         EN.put("Timeout esperando respuesta del Chameleon", "Timeout waiting for Chameleon response");
         EN.put("Bluetooth desactivado. Actívalo para usar el Chameleon.", "Bluetooth is disabled. Turn it on to use the Chameleon.");
         EN.put("Este dispositivo no tiene Bluetooth LE", "This device has no Bluetooth LE");
+        EN.put("Respuesta de slots incompleta", "Incomplete slot response");
+        EN.put("No se pudo leer el almacén local", "Could not read the local vault");
         EN.put("Event ID (4 hex)", "Event ID (4 hex)");
         EN.put(" · secret ✓", " · secret ✓");
         EN.put(" · LOCAL", " · LOCAL");

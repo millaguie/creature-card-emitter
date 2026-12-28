@@ -31,6 +31,30 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Require release signing on tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
+        run: |
+          missing=0
+          for v in RELEASE_KEYSTORE_B64 RELEASE_KEYSTORE_PASS RELEASE_KEY_ALIAS RELEASE_KEY_PASS; do
+            if [ -z "${!v}" ]; then echo "Missing signing secret: $v" >&2; missing=1; fi
+          done
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+
+      - name: Check version matches tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VERSION=$(grep -oP 'android:versionName="\K[^"]+' app/AndroidManifest.xml)
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match android:versionName=$VERSION" >&2
+            exit 1
+          fi
+
       - name: Build APK
         env:
           RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
